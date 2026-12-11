@@ -26,17 +26,21 @@ from datetime import datetime
 import pandas as pd
 
 from chatbot.preprocess import SYNONYMS, preprocess
-from chatbot.similarity import get_top_k
+from chatbot.similarity import get_all_scores, rank_scores
 from chatbot.spellcheck import SpellCorrector
 from chatbot.vectorizer import build_tfidf, transform_query
 
 # Default confidence threshold per method (chosen on evaluation/validation_set.csv
 # with `python evaluation/evaluate.py --calibrate --method <name>`).
-DEFAULT_THRESHOLDS = {"tfidf": 0.50, "embeddings": 0.40}
+DEFAULT_THRESHOLDS = {"tfidf": 0.50, "embeddings": 0.60, "hybrid": 0.55}
 
-# Out-of-scope guard (TF-IDF only): at least this share of the query's content words
-# must exist in the knowledge base. Sentence embeddings capture meaning instead, so 0.
-MIN_COVERAGE = {"tfidf": 0.5, "embeddings": 0.0}
+# Weight of semantic embeddings vs TF-IDF in hybrid mode:
+# score = HYBRID_ALPHA * semantic_score + (1 - HYBRID_ALPHA) * tfidf_score
+HYBRID_ALPHA = 0.65
+
+# Out-of-scope guard: minimum share of query content words present in the KB.
+# In hybrid/embeddings mode semantic similarity handles paraphrases, so 0.0.
+MIN_COVERAGE = {"tfidf": 0.5, "embeddings": 0.0, "hybrid": 0.0}
 
 # Below  suggest_ratio * threshold  the bot does not even offer "did you mean".
 SUGGEST_RATIO = 0.5
@@ -64,15 +68,24 @@ class FAQEngine:
                 The method actually used is stored in `self.method`.
     """
 
-    def __init__(self, csv_path: str = DEFAULT_CSV, threshold: float | None = None, method: str = "auto"):
+    def __init__(
+        self,
+        csv_path: str = DEFAULT_CSV,
+        threshold: float | None = None,
+        method: str = "auto",
+        hybrid_alpha: float = HYBRID_ALPHA,
+    ):
         if method not in {*DEFAULT_THRESHOLDS, "auto"}:
             raise ValueError(f"method must be one of {sorted([*DEFAULT_THRESHOLDS, 'auto'])}")
+        if not 0.0 <= hybrid_alpha <= 1.0:
+            raise ValueError("hybrid_alpha must be between 0.0 and 1.0")
         self.requested_method = method
+        self.hybrid_alpha = hybrid_alpha
         self.fallback_reason = None
         self._load_faqs(csv_path)
         if method == "auto":
             try:
-                self._set_method("embeddings", threshold)
+                self._set_method("hybrid", threshold)
             except Exception as exc:  # package or model not available (offline, not installed)
                 self.fallback_reason = f"Sentence-embedding model unavailable ({type(exc).__name__}); using TF-IDF instead."
                 self._set_method("tfidf", threshold)
@@ -105,13 +118,17 @@ class FAQEngine:
         self.speller = SpellCorrector(self.questions + self.answers, extra_words=SYNONYMS)
 
     def _build_index(self) -> None:
-        if self.method == "embeddings":
+        self.vectorizer = None
+        self.tfidf_index = None
+        self.emb_index = None
+        if self.method in {"tfidf", "hybrid"}:
+            # Index question text only: answers would pull unrelated questions together.
+            self.vectorizer, self.tfidf_index = build_tfidf([preprocess(q) for q in self.questions])
+        if self.method in {"embeddings", "hybrid"}:
             from chatbot.embedder import build_embeddings
 
-            self.index = build_embeddings(self.questions)
-        else:
-            # Index question text only: answers would pull unrelated questions together.
-            self.vectorizer, self.index = build_tfidf([preprocess(q) for q in self.questions])
+            self.emb_index = build_embeddings(self.questions)
+        self.index = self.emb_index if self.method == "embeddings" else self.tfidf_index
 
     def _coverage(self, text: str) -> float:
         """Share of the query's content words that appear anywhere in the knowledge base."""
@@ -134,21 +151,38 @@ class FAQEngine:
         """
         Answer *question*. Returns a dict with:
           answer, score, category, matched_question, confident, ambiguous,
-          corrected_query, corrections, top_matches[{id, question, category, score}]
+          corrected_query, corrections, top_matches[{id, question, category, score}],
+          method, tfidf_score, semantic_score
         `threshold` overrides the engine default for this call only.
         """
         threshold = self.threshold if threshold is None else threshold
+        if not 0.0 <= threshold <= 1.0:
+            raise ValueError("threshold must be between 0.0 and 1.0")
         question = (question or "").strip()
         corrected, corrections = self.speller.correct(question)
 
-        if self.method == "embeddings":
-            from chatbot.embedder import embed_query
+        tfidf_scores = None
+        emb_scores = None
+        if question:
+            if self.method in {"tfidf", "hybrid"}:
+                q_tfidf = transform_query(self.vectorizer, preprocess(corrected))
+                tfidf_scores = get_all_scores(q_tfidf, self.tfidf_index)
+            if self.method in {"embeddings", "hybrid"}:
+                from chatbot.embedder import embed_query
 
-            query_vec = embed_query(corrected)
+                q_emb = embed_query(corrected)
+                emb_scores = get_all_scores(q_emb, self.emb_index)
+
+            if self.method == "hybrid":
+                scores = self.hybrid_alpha * emb_scores + (1.0 - self.hybrid_alpha) * tfidf_scores
+            elif self.method == "embeddings":
+                scores = emb_scores
+            else:
+                scores = tfidf_scores
+            ranked = rank_scores(scores, k=top_k)
         else:
-            query_vec = transform_query(self.vectorizer, preprocess(corrected))
+            ranked = []
 
-        ranked = get_top_k(query_vec, self.index, top_k) if question else []
         top_matches = [
             {"id": self.ids[i], "question": self.questions[i], "category": self.categories[i], "score": round(s, 4)}
             for i, s in ranked
@@ -156,7 +190,13 @@ class FAQEngine:
         ]
         best_idx, best_score = ranked[0] if ranked else (0, 0.0)
         coverage = self._coverage(corrected)
-        confident = bool(ranked) and best_score >= threshold and best_score > 0 and coverage >= self.min_coverage
+        # In TF-IDF mode, allow a slight threshold margin when query vocabulary is strongly in-domain
+        # and the top match clearly leads #2, reducing false fallbacks on valid paraphrases.
+        effective_threshold = threshold
+        if self.method == "tfidf" and len(ranked) > 1 and coverage >= 0.75 and (best_score - ranked[1][1]) >= 0.08:
+            effective_threshold = max(0.0, threshold - 0.05)
+
+        confident = bool(ranked) and best_score >= effective_threshold and best_score > 0 and coverage >= self.min_coverage
         ambiguous = confident and len(ranked) > 1 and (best_score - ranked[1][1]) < AMBIGUITY_MARGIN
 
         if confident:
@@ -180,6 +220,9 @@ class FAQEngine:
             "corrected_query": corrected,
             "corrections": corrections,
             "top_matches": top_matches,
+            "method": self.method,
+            "tfidf_score": round(float(tfidf_scores[best_idx]), 4) if tfidf_scores is not None and ranked else None,
+            "semantic_score": round(float(emb_scores[best_idx]), 4) if emb_scores is not None and ranked else None,
         }
 
     # -- logging ------------------------------------------------------------

@@ -31,8 +31,8 @@ from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 # Synonym dictionary – extend as needed (maps variants to one canonical word)
 # ---------------------------------------------------------------------------
 SYNONYMS: dict[str, str] = {
-    "tuition": "fees",
-    "fee": "fees",
+    "tuition": "fee",
+    "fees": "fee",
     "course": "program",
     "courses": "programs",
     "programme": "program",
@@ -76,7 +76,7 @@ SYNONYMS: dict[str, str] = {
     "bursary": "scholarship",
     "financial": "scholarship",
     "aid": "scholarship",
-    "wifi": "internet",
+    "wifi": "wifi",
     "canteen": "cafeteria",
     "mess": "cafeteria",
     "cgpa": "gpa",
@@ -103,8 +103,15 @@ SYNONYMS: dict[str, str] = {
     "recorrection": "revaluation",
     "retotaling": "revaluation",
     "internet": "wifi",
+    "gymnasium": "gym",
     "workout": "gym",
     "fitness": "gym",
+    "grant": "scholarship",
+    "stipend": "scholarship",
+    "firm": "company",
+    "firms": "company",
+    "coaching": "training",
+    "preparation": "training",
     "doctor": "medical",
     "clinic": "medical",
     "hospital": "medical",
@@ -159,12 +166,14 @@ for _path, _name in _NLTK_RESOURCES.items():
             _available[_name] = False
 
 # Stop-words ---------------------------------------------------------------
+_stop_words = set(ENGLISH_STOP_WORDS)
 if _available.get("stopwords"):
-    from nltk.corpus import stopwords
+    try:
+        from nltk.corpus import stopwords
 
-    _stop_words = set(stopwords.words("english"))
-else:
-    _stop_words = set(ENGLISH_STOP_WORDS)
+        _stop_words = set(stopwords.words("english"))
+    except Exception:
+        _stop_words = set(ENGLISH_STOP_WORDS)
 
 # Words that look like stop-words but carry meaning in this domain.
 _stop_words -= {"fee", "fees", "back", "full", "system", "bill", "after", "before"}
@@ -178,7 +187,7 @@ if _available.get("wordnet"):
         _lemmatizer = WordNetLemmatizer()
         _lemmatizer.lemmatize("tests")  # forces the corpus to load
         _wordnet_ok = True
-    except LookupError:
+    except Exception:
         _wordnet_ok = False
 
 _NO_STRIP = {"campus", "bus", "gas", "class", "process", "address", "pass", "business", "status"}
@@ -210,7 +219,7 @@ def _word_tokenize(text: str) -> list[str]:
             from nltk.tokenize import word_tokenize
 
             return word_tokenize(text)
-        except LookupError:
+        except Exception:
             pass
     return text.split()
 
@@ -223,9 +232,10 @@ def _normalize_synonyms(text: str) -> str:
 def preprocess(text: str) -> str:
     """Return the cleaned, space-joined, lemmatized tokens of *text*."""
     text = text.lower()                           # 1. lowercase
+    text = re.sub(r"\bwi-fi\b", "wifi", text)     # preserve hyphenated Wi-Fi
     text = re.sub(r"[^a-z\s]", " ", text)         # 2. punctuation / digits -> space
-    text = _normalize_synonyms(text)              # 3. synonyms
+    text = _normalize_synonyms(text)              # 3. synonyms (surface form)
     tokens = _word_tokenize(text)                 # 4. tokenize
     tokens = [t for t in tokens if t.isalpha() and t not in _stop_words]  # 5. stop-words
-    tokens = [_lemmatize(t) for t in tokens]      # 6. lemmatize
+    tokens = [SYNONYMS.get(_lemmatize(t), _lemmatize(t)) for t in tokens]  # 6. lemmatize + canonicalize
     return " ".join(tokens)

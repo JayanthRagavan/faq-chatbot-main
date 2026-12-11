@@ -20,12 +20,17 @@ from chatbot.faq_engine import DEFAULT_CSV, FAQEngine
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="College Helpdesk Chatbot (CLI)")
-    ap.add_argument("--method", default="auto", choices=["auto", "tfidf", "embeddings"])
+    ap.add_argument("--method", default="auto", choices=["auto", "hybrid", "tfidf", "embeddings"])
     ap.add_argument("--threshold", type=float, default=None, help="confidence threshold (0-1)")
     ap.add_argument("--csv", default=DEFAULT_CSV, help="knowledge-base CSV")
     args = ap.parse_args()
 
-    engine = FAQEngine(args.csv, threshold=args.threshold, method=args.method)
+    try:
+        if args.threshold is not None and not 0.0 <= args.threshold <= 1.0:
+            raise ValueError("Threshold must be between 0.0 and 1.0.")
+        engine = FAQEngine(args.csv, threshold=args.threshold, method=args.method)
+    except (ValueError, FileNotFoundError) as exc:
+        raise SystemExit(f"Error: {exc}") from exc
 
     print("=" * 64)
     print("  College Helpdesk Chatbot")
@@ -53,7 +58,10 @@ def main() -> None:
             print(f"  (spelling corrected: {fixes})")
         print(f"\nAssistant: {r['answer']}")
         if r["confident"]:
-            print(f"Category: {r['category']} | Similarity: {r['score']:.2f}")
+            score_info = f"Similarity: {r['score']:.2f}"
+            if r.get("method") == "hybrid" and r.get("semantic_score") is not None and r.get("tfidf_score") is not None:
+                score_info += f" (Semantic: {r['semantic_score']:.2f}, TF-IDF: {r['tfidf_score']:.2f})"
+            print(f"Category: {r['category']} | {score_info}")
             if r["ambiguous"]:
                 print("  (several FAQs match about equally - see the related questions)")
             related = r["top_matches"][1:]

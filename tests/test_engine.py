@@ -49,12 +49,15 @@ def test_preprocess_lowercases_removes_stopwords_lemmatizes_and_maps_synonyms():
     assert preprocess("Where is the Dorm?") == "housing"
     assert "fee" in preprocess("How much is tuition?").split()
     assert "the" not in preprocess("the library").split()
+    assert preprocess("Wi-Fi and internet") == "wifi wifi"
+    assert preprocess("Are there bursaries?") == "scholarship"
 
 
 def test_spelling_correction_fixes_typos_but_not_valid_words():
-    sc = SpellCorrector(["scholarship application admission placement"])
+    sc = SpellCorrector(["scholarship application admission placement gym"])
     fixed, changes = sc.correct("scholarsip and placment")
     assert fixed == "scholarship and placement" and len(changes) == 2
+    assert sc.correct("gim")[0] == "gym"
     assert sc.correct("flight")[0] == "flight"               # unrelated word untouched
 
 
@@ -102,26 +105,43 @@ def test_unknown_method_is_rejected():
 
 def test_auto_method_never_crashes():
     e = FAQEngine(method="auto")                              # falls back to TF-IDF when offline
-    assert e.method in {"tfidf", "embeddings"}
+    assert e.method in {"tfidf", "hybrid", "embeddings"}
     assert e.ask("Are scholarships available?")["confident"]
 
 
-# ---- embeddings (skipped when the model cannot be loaded) -------------------
+def test_invalid_threshold_and_alpha_rejected(engine):
+    with pytest.raises(ValueError):
+        engine.ask("library?", threshold=1.5)
+    with pytest.raises(ValueError):
+        FAQEngine(method="tfidf", hybrid_alpha=-0.1)
 
-def _embeddings_engine():
+
+# ---- embeddings & hybrid (skipped when the model cannot be loaded) ---------
+
+def _semantic_engine(method="embeddings"):
     try:
-        return FAQEngine(method="embeddings")
+        return FAQEngine(method=method)
     except Exception:
         return None
 
 
 def test_embeddings_match_by_meaning():
-    e = _embeddings_engine()
+    e = _semantic_engine("embeddings")
     if e is None:
         pytest.skip("sentence-transformers model not available")
     r = e.ask("Are there places for students to stay?")
     assert r["confident"] and r["category"] == "Campus Facilities"
     assert not e.ask("Who won the World Cup?")["confident"]
+
+
+def test_hybrid_combines_semantic_and_tfidf():
+    e = _semantic_engine("hybrid")
+    if e is None:
+        pytest.skip("sentence-transformers model not available")
+    r = e.ask("Are there places for students to stay?")
+    assert r["confident"] and r["method"] == "hybrid"
+    assert r["semantic_score"] is not None and r["tfidf_score"] is not None
+    assert not e.ask("Can you book a flight ticket for me?")["confident"]
 
 
 def test_add_faq_helper_creates_unique_id_and_rejects_duplicate(tmp_path):
@@ -139,3 +159,26 @@ def test_add_faq_helper_rejects_empty_fields(tmp_path):
     path.write_text("id,category,question,answer\n", encoding="utf-8")
     with pytest.raises(ValueError, match="required"):
         add_faq(str(path), "Placements", "", "Answer")
+
+
+def test_update_and_delete_faq_helpers(tmp_path):
+    from chatbot.knowledge_base import add_faq, delete_faq, load_faqs, update_faq
+
+    path = tmp_path / "faqs.csv"
+    path.write_text("id,category,question,answer\n", encoding="utf-8")
+    id1 = add_faq(str(path), "Placements", "First question?", "First answer.")
+    id2 = add_faq(str(path), "Placements", "Second question?", "Second answer.")
+
+    update_faq(str(path), id1, "Academics", "Updated question?", "Updated answer.")
+    rows = load_faqs(str(path))
+    assert rows[0] == {"id": id1, "category": "Academics", "question": "Updated question?", "answer": "Updated answer."}
+
+    with pytest.raises(ValueError, match="already exists"):
+        update_faq(str(path), id1, "Academics", "second question?", "Dup")
+    with pytest.raises(KeyError):
+        update_faq(str(path), "PLC-99", "Placements", "Missing", "Missing")
+
+    delete_faq(str(path), id1)
+    assert [r["id"] for r in load_faqs(str(path))] == [id2]
+    with pytest.raises(KeyError):
+        delete_faq(str(path), id1)

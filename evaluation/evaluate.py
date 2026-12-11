@@ -63,6 +63,8 @@ def outcome(rec, threshold):
         return "refused (correct)" if not answered else "answered out-of-scope (wrong)"
     if not answered:
         return "false fallback"
+    if not rec["top"]:
+        return "false fallback"
     return "correct" if rec["top"][0]["id"] in rec["expected"] else "wrong answer"
 
 
@@ -75,7 +77,7 @@ def metrics(results, threshold):
             c["oos_ok"] += o.startswith("refused")
         else:
             c["ins"] += 1
-            c["top1"] += rec["top"][0]["id"] in rec["expected"]
+            c["top1"] += bool(rec["top"]) and rec["top"][0]["id"] in rec["expected"]
             c["top3"] += any(m["id"] in rec["expected"] for m in rec["top"])
             c["correct"] += o == "correct"
             c["false_fb"] += o == "false fallback"
@@ -139,7 +141,7 @@ def report(methods):
             w = csv.writer(f)
             w.writerow(["query", "type", "expected", "spell_corrected", "best_match_id", "best_match_question", "score", "top3_ids", "outcome"])
             for r in results:
-                t1 = r["top"][0]
+                t1 = r["top"][0] if r["top"] else {"id": "-", "question": "-"}
                 w.writerow([r["query"], r["type"], "|".join(sorted(r["expected"])), r["corrected"], t1["id"], t1["question"],
                             r["score"], " ".join(m_["id"] for m_ in r["top"]), outcome(r, thr)])
 
@@ -150,17 +152,23 @@ def report(methods):
         f.write(f"# Incorrect responses - {method} (threshold {thr:.2f})\n\n")
         f.write("| Query | Type | Expected | Best match (score) | Outcome |\n|---|---|---|---|---|\n")
         for r, o in errors:
-            t1 = r["top"][0]
+            t1 = r["top"][0] if r["top"] else {"id": "-", "question": "-"}
             f.write(f"| {r['query']} | {r['type']} | {'/'.join(sorted(r['expected']))} | {t1['id']} {t1['question']} ({r['score']:.2f}) | {o} |\n")
     print(f"Wrote evaluation/results_<method>.csv and evaluation/errors_{method}.md ({len(errors)} incorrect)")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--method", default="tfidf", choices=["tfidf", "embeddings", "both"])
+    ap.add_argument("--method", default="tfidf", choices=["tfidf", "embeddings", "hybrid", "both", "all"])
     ap.add_argument("--calibrate", action="store_true", help="choose the threshold on the validation set")
     a = ap.parse_args()
     if a.calibrate:
-        calibrate("tfidf" if a.method == "both" else a.method)
+        calibrate("tfidf" if a.method in {"both", "all"} else a.method)
     else:
-        report(["tfidf", "embeddings"] if a.method == "both" else [a.method])
+        if a.method == "both":
+            methods = ["tfidf", "embeddings"]
+        elif a.method == "all":
+            methods = ["tfidf", "embeddings", "hybrid"]
+        else:
+            methods = [a.method]
+        report(methods)

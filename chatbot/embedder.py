@@ -24,7 +24,10 @@ def _model():
     # Imported lazily so the TF-IDF mode works without loading torch.
     from sentence_transformers import SentenceTransformer
 
-    return SentenceTransformer(MODEL_NAME)
+    try:
+        return SentenceTransformer(MODEL_NAME, local_files_only=True)
+    except Exception:
+        return SentenceTransformer(MODEL_NAME)
 
 
 def build_embeddings(questions: list[str]):

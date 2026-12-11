@@ -11,12 +11,15 @@ The id (e.g. PLC-12) is generated from the category. Restart the app (or press
 """
 
 import argparse
-import csv
 import os
+import sys
 
-CSV_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "faqs.csv")
-PREFIX = {"Admissions": "ADM", "Academics": "ACA", "Placements": "PLC",
-          "Scholarships": "SCH", "Examinations": "EXM", "Campus Facilities": "CMP"}
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from chatbot.knowledge_base import add_faq, load_faqs  # noqa: E402
+
+CSV_PATH = os.path.join(ROOT, "data", "faqs.csv")
 
 
 def main() -> None:
@@ -27,16 +30,12 @@ def main() -> None:
     ap.add_argument("--csv", default=CSV_PATH)
     a = ap.parse_args()
 
-    with open(a.csv, newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-    if any(r["question"].strip().lower() == a.question.strip().lower() for r in rows):
-        raise SystemExit("That question already exists in the knowledge base.")
-    prefix = PREFIX.get(a.category, a.category[:3].upper())
-    n = 1 + max([int(r["id"].split("-")[1]) for r in rows if r["id"].startswith(prefix + "-")] or [0])
-    new_id = f"{prefix}-{n:02d}"
-    with open(a.csv, "a", newline="", encoding="utf-8") as f:
-        csv.writer(f).writerow([new_id, a.category, a.question.strip(), a.answer.strip()])
-    print(f"Added {new_id} ({a.category}). Total FAQs: {len(rows) + 1}")
+    try:
+        new_id = add_faq(a.csv, a.category, a.question, a.answer)
+    except (ValueError, FileNotFoundError) as exc:
+        raise SystemExit(str(exc)) from exc
+    total = len(load_faqs(a.csv))
+    print(f"Added {new_id} ({a.category}). Total FAQs: {total}")
 
 
 if __name__ == "__main__":
