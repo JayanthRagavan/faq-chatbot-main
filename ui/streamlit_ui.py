@@ -52,97 +52,128 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ------------------------------------------------------------------ theme CSS
+# ------------------------------------------------------------------ theme CSS (Yellow & White)
 st.markdown(
     """
 <style>
-/* App background & typography */
+/* App background & global readable dark typography */
 .stApp {
-    background-color: #f4f7fb;
-    color: #0f172a;
+    background-color: #fffdf7;
+    color: #1c1917;
+}
+.stApp p, .stApp span, .stApp label, .stApp div, .stApp li {
+    color: #1c1917;
 }
 
-/* Sidebar styling */
-section[data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #0f294a 0%, #163a66 100%);
-    color: #f8fafc;
+/* Main-area buttons */
+.stApp .stButton > button,
+.stApp .stDownloadButton > button {
+    background-color: #ffffff;
+    color: #1c1917;
+    border: 1.5px solid #eab308;
+    border-radius: 10px;
+    font-weight: 500;
+    transition: all 0.15s ease;
 }
-section[data-testid="stSidebar"] * {
-    color: #f1f5f9;
+.stApp .stButton > button:hover,
+.stApp .stDownloadButton > button:hover {
+    background-color: #fef08a;
+    border-color: #ca8a04;
+    color: #1c1917;
+}
+
+/* Sidebar styling: soft warm yellow with high-contrast dark text */
+section[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #fef9c3 0%, #fef08a 100%);
+    border-right: 2px solid #fde047;
+    color: #1c1917;
+}
+section[data-testid="stSidebar"] p,
+section[data-testid="stSidebar"] span,
+section[data-testid="stSidebar"] label,
+section[data-testid="stSidebar"] h1,
+section[data-testid="stSidebar"] h2,
+section[data-testid="stSidebar"] h3,
+section[data-testid="stSidebar"] div {
+    color: #1c1917 !important;
 }
 section[data-testid="stSidebar"] .stTextInput input,
 section[data-testid="stSidebar"] .stTextArea textarea,
 section[data-testid="stSidebar"] .stSelectbox div[data-baseweb="select"] > div {
     background-color: #ffffff !important;
-    color: #0f172a !important;
+    color: #1c1917 !important;
+    border: 1px solid #eab308 !important;
     border-radius: 8px;
-}
-section[data-testid="stSidebar"] .stSelectbox div[data-baseweb="select"] span {
-    color: #0f172a !important;
 }
 section[data-testid="stSidebar"] button {
-    background-color: rgba(255, 255, 255, 0.12);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    color: #ffffff;
+    background-color: #ffffff !important;
+    border: 1.5px solid #eab308 !important;
+    color: #1c1917 !important;
     border-radius: 8px;
+    font-weight: 600;
     transition: all 0.15s ease;
 }
 section[data-testid="stSidebar"] button:hover {
-    background-color: #d97706;
-    border-color: #f59e0b;
-    color: #ffffff;
+    background-color: #facc15 !important;
+    border-color: #ca8a04 !important;
+    color: #1c1917 !important;
 }
 
-/* Branded hero header */
+/* Branded hero header: rich yellow-gold with crisp dark text */
 .hero-banner {
-    background: linear-gradient(135deg, #0f294a 0%, #1e40af 65%, #2563eb 100%);
-    color: #ffffff;
+    background: linear-gradient(135deg, #fde047 0%, #facc15 55%, #f59e0b 100%);
+    color: #1c1917;
     padding: 20px 24px;
     border-radius: 16px;
     margin-bottom: 18px;
-    box-shadow: 0 8px 24px rgba(15, 41, 74, 0.14);
-    border-bottom: 4px solid #f59e0b;
+    box-shadow: 0 8px 20px rgba(234, 179, 8, 0.22);
+    border: 1.5px solid #eab308;
 }
 .hero-title {
     font-size: 1.55rem;
-    font-weight: 700;
+    font-weight: 800;
     margin: 0;
+    color: #1c1917 !important;
     letter-spacing: -0.01em;
 }
 .hero-sub {
-    font-size: 0.92rem;
-    color: #dbeafe;
+    font-size: 0.93rem;
+    color: #422006 !important;
     margin: 4px 0 10px 0;
+    font-weight: 500;
 }
 .hero-pill {
     display: inline-block;
-    background: rgba(255, 255, 255, 0.16);
-    border: 1px solid rgba(255, 255, 255, 0.28);
-    color: #ffffff;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid #ca8a04;
+    color: #1c1917 !important;
     border-radius: 999px;
     padding: 3px 11px;
     font-size: 0.78rem;
+    font-weight: 600;
     margin-right: 6px;
 }
 
 /* Profile card in sidebar */
 .profile-card {
-    background: rgba(255, 255, 255, 0.10);
-    border: 1px solid rgba(255, 255, 255, 0.20);
+    background: #ffffff;
+    border: 1.5px solid #eab308;
     border-radius: 12px;
     padding: 12px 14px;
     margin-bottom: 12px;
     display: flex;
     align-items: center;
     gap: 12px;
+    box-shadow: 0 2px 6px rgba(202, 138, 4, 0.12);
 }
 .avatar-circle {
     width: 40px;
     height: 40px;
     border-radius: 50%;
-    background: #f59e0b;
-    color: #0f294a;
-    font-weight: 700;
+    background: #facc15;
+    border: 1.5px solid #ca8a04;
+    color: #1c1917 !important;
+    font-weight: 800;
     font-size: 1rem;
     display: flex;
     align-items: center;
@@ -150,45 +181,47 @@ section[data-testid="stSidebar"] button:hover {
     flex-shrink: 0;
 }
 .profile-name {
-    font-weight: 600;
+    font-weight: 700;
     font-size: 0.95rem;
-    color: #ffffff;
+    color: #1c1917 !important;
     line-height: 1.2;
 }
 .profile-role {
-    font-size: 0.76rem;
-    color: #fde68a;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #92400e !important;
     margin-top: 2px;
 }
 
 /* Response badges */
 .badge {
     display: inline-block;
-    background: #1e40af;
-    color: #ffffff;
+    background: #fef08a;
+    border: 1px solid #eab308;
+    color: #713f12 !important;
     border-radius: 999px;
     padding: 2px 10px;
     font-size: 0.76rem;
-    font-weight: 500;
+    font-weight: 600;
     margin-right: 6px;
     margin-top: 6px;
 }
-.badge.ok { background: #15803d; }
-.badge.warn { background: #b45309; }
-.badge.muted { background: #475569; }
+.badge.ok { background: #15803d; border-color: #166534; color: #ffffff !important; }
+.badge.warn { background: #b45309; border-color: #92400e; color: #ffffff !important; }
+.badge.muted { background: #f8fafc; border-color: #cbd5e1; color: #334155 !important; }
 .meta-line {
     font-size: 0.84rem;
-    color: #475569;
+    color: #57534e !important;
     margin-top: 6px;
 }
 
 /* Chat message cards */
 div[data-testid="stChatMessage"] {
     background-color: #ffffff;
-    border: 1px solid #e2e8f0;
+    border: 1.5px solid #fde68a;
     border-radius: 14px;
     padding: 12px 16px;
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    box-shadow: 0 2px 8px rgba(234, 179, 8, 0.08);
 }
 </style>
 """,
