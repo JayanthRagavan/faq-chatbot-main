@@ -1,15 +1,17 @@
 """
-Streamlit chat interface
+Streamlit chat interface — College Helpdesk Assistant
 
     streamlit run ui/streamlit_ui.py
 
-Modern chat UI with:
+Features:
+  - Cohesive academic navy/blue/gold theme and branded header
+  - Profile & Sign-In section (Student / Admin-Staff roles + Guest quick-start)
+  - Clean, distraction-free chat view by default; technical & admin tools
+    (Retrieval Settings, Manage FAQs, Unknown Questions) are hidden behind
+    dedicated option buttons
   - Hybrid (Sentence Transformers + TF-IDF), Embeddings, or TF-IDF retrieval
-  - Confidence threshold slider and score/category/method badges
-  - Spelling correction notices and clickable "Related questions" / "Did you mean"
-  - Conversation history, quick-start prompts, clear chat, and CSV transcript export
-  - Full FAQ management (Add, Edit, Delete) with validation and instant reload
-  - Unknown-question log viewer
+  - Clickable sample prompts, "Related questions" / "Did you mean" buttons
+  - Conversation history, Clear Chat, and CSV transcript download
 """
 
 import csv
@@ -43,25 +45,175 @@ SAMPLE_QUESTIONS = [
     "What companies recruit students?",
 ]
 
-st.set_page_config(page_title="College Helpdesk Chatbot", page_icon="🎓", layout="centered")
+st.set_page_config(
+    page_title="College Helpdesk Assistant",
+    page_icon="🎓",
+    layout="centered",
+    initial_sidebar_state="expanded",
+)
 
+# ------------------------------------------------------------------ theme CSS
 st.markdown(
     """
 <style>
-.badge{display:inline-block;background:#1f4e79;color:#fff;border-radius:12px;padding:2px 10px;font-size:.78em;margin-right:6px;margin-top:4px}
-.badge.ok{background:#166534}
-.badge.warn{background:#b45309}
-.badge.muted{background:#475569}
-.meta-line{font-size:.84em;color:#64748b;margin-top:6px}
+/* App background & typography */
+.stApp {
+    background-color: #f4f7fb;
+    color: #0f172a;
+}
+
+/* Sidebar styling */
+section[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #0f294a 0%, #163a66 100%);
+    color: #f8fafc;
+}
+section[data-testid="stSidebar"] * {
+    color: #f1f5f9;
+}
+section[data-testid="stSidebar"] .stTextInput input,
+section[data-testid="stSidebar"] .stTextArea textarea,
+section[data-testid="stSidebar"] .stSelectbox div[data-baseweb="select"] > div {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border-radius: 8px;
+}
+section[data-testid="stSidebar"] .stSelectbox div[data-baseweb="select"] span {
+    color: #0f172a !important;
+}
+section[data-testid="stSidebar"] button {
+    background-color: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    color: #ffffff;
+    border-radius: 8px;
+    transition: all 0.15s ease;
+}
+section[data-testid="stSidebar"] button:hover {
+    background-color: #d97706;
+    border-color: #f59e0b;
+    color: #ffffff;
+}
+
+/* Branded hero header */
+.hero-banner {
+    background: linear-gradient(135deg, #0f294a 0%, #1e40af 65%, #2563eb 100%);
+    color: #ffffff;
+    padding: 20px 24px;
+    border-radius: 16px;
+    margin-bottom: 18px;
+    box-shadow: 0 8px 24px rgba(15, 41, 74, 0.14);
+    border-bottom: 4px solid #f59e0b;
+}
+.hero-title {
+    font-size: 1.55rem;
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: -0.01em;
+}
+.hero-sub {
+    font-size: 0.92rem;
+    color: #dbeafe;
+    margin: 4px 0 10px 0;
+}
+.hero-pill {
+    display: inline-block;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #ffffff;
+    border-radius: 999px;
+    padding: 3px 11px;
+    font-size: 0.78rem;
+    margin-right: 6px;
+}
+
+/* Profile card in sidebar */
+.profile-card {
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.avatar-circle {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: #f59e0b;
+    color: #0f294a;
+    font-weight: 700;
+    font-size: 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.profile-name {
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: #ffffff;
+    line-height: 1.2;
+}
+.profile-role {
+    font-size: 0.76rem;
+    color: #fde68a;
+    margin-top: 2px;
+}
+
+/* Response badges */
+.badge {
+    display: inline-block;
+    background: #1e40af;
+    color: #ffffff;
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 0.76rem;
+    font-weight: 500;
+    margin-right: 6px;
+    margin-top: 6px;
+}
+.badge.ok { background: #15803d; }
+.badge.warn { background: #b45309; }
+.badge.muted { background: #475569; }
+.meta-line {
+    font-size: 0.84rem;
+    color: #475569;
+    margin-top: 6px;
+}
+
+/* Chat message cards */
+div[data-testid="stChatMessage"] {
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 12px 16px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
 </style>
 """,
     unsafe_allow_html=True,
 )
 
 
-@st.cache_resource(show_spinner="Loading the knowledge base and model...")
+@st.cache_resource(show_spinner="Loading the knowledge base and semantic model...")
 def load_engine(method: str) -> FAQEngine:
     return FAQEngine(method=method)
+
+
+def init_state() -> None:
+    defaults = {
+        "messages": [],
+        "user_profile": None,
+        "retrieval_method": "auto",
+        "threshold": None,
+        "panel_retrieval": False,
+        "panel_manage": False,
+        "panel_unknown": False,
+    }
+    for k, v in defaults.items():
+        if k not in st.session_state:
+            st.session_state[k] = v
 
 
 def submit_question(question: str, engine: FAQEngine, threshold: float) -> None:
@@ -74,142 +226,241 @@ def submit_question(question: str, engine: FAQEngine, threshold: float) -> None:
     st.session_state.messages.append({"role": "bot", "result": result, "timestamp": now})
 
 
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+def initials_for(name: str) -> str:
+    parts = [p for p in name.strip().split() if p]
+    if not parts:
+        return "U"
+    if len(parts) == 1:
+        return parts[0][:2].upper()
+    return (parts[0][0] + parts[-1][0]).upper()
 
-# ---------------------------------------------------------------- sidebar
+
+init_state()
+
+# ------------------------------------------------------------------ sidebar: Profile & Options
 with st.sidebar:
-    st.header("⚙️ Retrieval Settings")
-    method_choice = st.radio(
-        "Retrieval method",
-        ["auto", "hybrid", "embeddings", "tfidf"],
-        help="auto = hybrid (Sentence Transformers + TF-IDF) if available, else TF-IDF",
-    )
-    engine = load_engine(method_choice)
-    if engine.fallback_reason:
-        st.warning(engine.fallback_reason)
-    threshold = st.slider(
-        "Confidence threshold",
-        0.0,
-        1.0,
-        float(DEFAULT_THRESHOLDS[engine.method]),
-        0.05,
-        help="Answers with a similarity below this are refused.",
-    )
-    st.caption(
-        f"Active: **{engine.method}** · FAQs: **{len(engine.questions)}** · "
-        f"Categories: {', '.join(engine.categories_list)}"
-    )
-    if st.button("🔄 Reload knowledge base", use_container_width=True):
-        load_engine.clear()
-        st.rerun()
+    st.markdown("### 🎓 Helpdesk Portal")
 
-    st.divider()
-    st.header("📚 Manage FAQs")
-    tab_add, tab_edit, tab_del = st.tabs(["Add", "Edit", "Delete"])
-
-    with tab_add:
-        with st.form("add_faq_form", clear_on_submit=True):
-            new_category = st.selectbox("Category", CATEGORIES, key="add_cat")
-            new_question = st.text_input("Student question", key="add_q")
-            new_answer = st.text_area("Answer", key="add_a")
-            add_submitted = st.form_submit_button("Add FAQ", use_container_width=True)
-        if add_submitted:
-            try:
-                new_id = add_faq(DEFAULT_CSV, new_category, new_question, new_answer)
-                load_engine.clear()
-                st.success(f"Added {new_id}.")
+    # ---- Profile / Login Section ----
+    profile = st.session_state.user_profile
+    if profile is None:
+        with st.form("login_form"):
+            st.markdown("**Sign in to your profile**")
+            login_name = st.text_input("Full Name or Student ID", placeholder="e.g. Aarav / 22CS104")
+            login_role = st.selectbox("Role", ["Student", "Staff / Admin"])
+            login_submit = st.form_submit_button("Sign In", use_container_width=True)
+        if login_submit:
+            clean_name = login_name.strip()
+            if not clean_name:
+                st.error("Please enter your name or ID.")
+            else:
+                st.session_state.user_profile = {"name": clean_name, "role": login_role}
                 st.rerun()
-            except (ValueError, FileNotFoundError) as exc:
-                st.error(str(exc))
+        if st.button("Continue as Guest Student", use_container_width=True):
+            st.session_state.user_profile = {"name": "Guest Student", "role": "Student"}
+            st.rerun()
+    else:
+        e = html.escape
+        st.markdown(
+            f"""
+            <div class="profile-card">
+                <div class="avatar-circle">{e(initials_for(profile['name']))}</div>
+                <div>
+                    <div class="profile-name">{e(profile['name'])}</div>
+                    <div class="profile-role">{e(profile['role'])}</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if st.button("🚪 Sign Out", use_container_width=True):
+            st.session_state.user_profile = None
+            st.session_state.panel_retrieval = False
+            st.session_state.panel_manage = False
+            st.session_state.panel_unknown = False
+            st.rerun()
 
-    try:
-        faq_rows = load_faqs(DEFAULT_CSV)
-    except (ValueError, FileNotFoundError) as exc:
-        faq_rows = []
-        st.error(f"Could not read FAQs: {exc}")
-
-    with tab_edit:
-        if not faq_rows:
-            st.info("No FAQs available to edit.")
-        else:
-            options = {f"{r['id']} — {r['question'][:45]}": r for r in faq_rows}
-            selected_label = st.selectbox("Select FAQ", list(options.keys()), key="edit_select")
-            selected_row = options[selected_label]
-            cat_idx = CATEGORIES.index(selected_row["category"]) if selected_row["category"] in CATEGORIES else 0
-            with st.form("edit_faq_form"):
-                edit_cat = st.selectbox("Category", CATEGORIES, index=cat_idx, key="edit_cat")
-                edit_q = st.text_input("Question", value=selected_row["question"], key="edit_q")
-                edit_a = st.text_area("Answer", value=selected_row["answer"], key="edit_a")
-                edit_submitted = st.form_submit_button("Save changes", use_container_width=True)
-            if edit_submitted:
-                try:
-                    update_faq(DEFAULT_CSV, selected_row["id"], edit_cat, edit_q, edit_a)
-                    load_engine.clear()
-                    st.success(f"Updated {selected_row['id']}.")
-                    st.rerun()
-                except (ValueError, KeyError, FileNotFoundError) as exc:
-                    st.error(str(exc))
-
-    with tab_del:
-        if not faq_rows:
-            st.info("No FAQs available to delete.")
-        else:
-            del_options = {f"{r['id']} — {r['question'][:45]}": r["id"] for r in faq_rows}
-            del_label = st.selectbox("Select FAQ to delete", list(del_options.keys()), key="del_select")
-            confirm_del = st.checkbox("Confirm deletion", key="confirm_del")
-            if st.button("🗑️ Delete FAQ", use_container_width=True, disabled=not confirm_del):
-                try:
-                    target_id = del_options[del_label]
-                    delete_faq(DEFAULT_CSV, target_id)
-                    load_engine.clear()
-                    st.success(f"Deleted {target_id}.")
-                    st.rerun()
-                except (ValueError, KeyError, FileNotFoundError) as exc:
-                    st.error(str(exc))
+    engine = load_engine(st.session_state.retrieval_method)
+    if st.session_state.threshold is None:
+        st.session_state.threshold = float(DEFAULT_THRESHOLDS[engine.method])
 
     st.divider()
-    st.header("🔍 Unknown Questions")
-    st.caption("Questions below the confidence threshold — candidates for new FAQs.")
-    if os.path.exists(UNKNOWN_LOG) and os.path.getsize(UNKNOWN_LOG) > 0:
-        log_df = pd.read_csv(UNKNOWN_LOG)
-        if log_df.empty:
-            st.info("Nothing logged yet.")
-        else:
-            st.dataframe(log_df, use_container_width=True, hide_index=True)
-    else:
-        st.info("Nothing logged yet.")
-    if st.button("🗑️ Clear log", use_container_width=True):
-        with open(UNKNOWN_LOG, "w", newline="", encoding="utf-8") as f:
-            csv.writer(f).writerow(["timestamp", "question", "best_score"])
+    st.markdown("**Workspace Options**")
+
+    is_admin = profile is not None and profile["role"] == "Staff / Admin"
+
+    # Option buttons to reveal/hide advanced panels on demand
+    if st.button(
+        f"{'▾' if st.session_state.panel_retrieval else '▸'} ⚙️ Retrieval Settings",
+        use_container_width=True,
+    ):
+        st.session_state.panel_retrieval = not st.session_state.panel_retrieval
         st.rerun()
 
-# ---------------------------------------------------------------- main area
-st.title("🎓 College Helpdesk Assistant")
-st.caption("Ask about admissions, academics, placements, scholarships, examinations or campus facilities.")
+    if st.session_state.panel_retrieval:
+        method_options = ["auto", "hybrid", "embeddings", "tfidf"]
+        chosen_method = st.radio(
+            "Retrieval method",
+            method_options,
+            index=method_options.index(st.session_state.retrieval_method),
+            help="auto = hybrid (Sentence Transformers + TF-IDF) if available, else TF-IDF",
+        )
+        if chosen_method != st.session_state.retrieval_method:
+            st.session_state.retrieval_method = chosen_method
+            engine = load_engine(chosen_method)
+            st.session_state.threshold = float(DEFAULT_THRESHOLDS[engine.method])
+            st.rerun()
+
+        if engine.fallback_reason:
+            st.warning(engine.fallback_reason)
+
+        st.session_state.threshold = st.slider(
+            "Confidence threshold",
+            0.0,
+            1.0,
+            float(st.session_state.threshold),
+            0.05,
+            help="Answers with similarity below this are refused.",
+        )
+        st.caption(f"Active: **{engine.method}** · FAQs: **{len(engine.questions)}**")
+        if st.button("🔄 Reload knowledge base", use_container_width=True):
+            load_engine.clear()
+            st.rerun()
+
+    if is_admin:
+        if st.button(
+            f"{'▾' if st.session_state.panel_manage else '▸'} 📚 Manage FAQs",
+            use_container_width=True,
+        ):
+            st.session_state.panel_manage = not st.session_state.panel_manage
+            st.rerun()
+
+        if st.session_state.panel_manage:
+            tab_add, tab_edit, tab_del = st.tabs(["Add", "Edit", "Delete"])
+            with tab_add:
+                with st.form("add_faq_form", clear_on_submit=True):
+                    new_category = st.selectbox("Category", CATEGORIES, key="add_cat")
+                    new_question = st.text_input("Student question", key="add_q")
+                    new_answer = st.text_area("Answer", key="add_a")
+                    add_submitted = st.form_submit_button("Add FAQ", use_container_width=True)
+                if add_submitted:
+                    try:
+                        new_id = add_faq(DEFAULT_CSV, new_category, new_question, new_answer)
+                        load_engine.clear()
+                        st.success(f"Added {new_id}.")
+                        st.rerun()
+                    except (ValueError, FileNotFoundError) as exc:
+                        st.error(str(exc))
+
+            try:
+                faq_rows = load_faqs(DEFAULT_CSV)
+            except (ValueError, FileNotFoundError) as exc:
+                faq_rows = []
+                st.error(f"Could not read FAQs: {exc}")
+
+            with tab_edit:
+                if not faq_rows:
+                    st.info("No FAQs available.")
+                else:
+                    options = {f"{r['id']} — {r['question'][:40]}": r for r in faq_rows}
+                    selected_label = st.selectbox("Select FAQ", list(options.keys()), key="edit_select")
+                    selected_row = options[selected_label]
+                    cat_idx = CATEGORIES.index(selected_row["category"]) if selected_row["category"] in CATEGORIES else 0
+                    with st.form("edit_faq_form"):
+                        edit_cat = st.selectbox("Category", CATEGORIES, index=cat_idx, key="edit_cat")
+                        edit_q = st.text_input("Question", value=selected_row["question"], key="edit_q")
+                        edit_a = st.text_area("Answer", value=selected_row["answer"], key="edit_a")
+                        edit_submitted = st.form_submit_button("Save changes", use_container_width=True)
+                    if edit_submitted:
+                        try:
+                            update_faq(DEFAULT_CSV, selected_row["id"], edit_cat, edit_q, edit_a)
+                            load_engine.clear()
+                            st.success(f"Updated {selected_row['id']}.")
+                            st.rerun()
+                        except (ValueError, KeyError, FileNotFoundError) as exc:
+                            st.error(str(exc))
+
+            with tab_del:
+                if not faq_rows:
+                    st.info("No FAQs available.")
+                else:
+                    del_options = {f"{r['id']} — {r['question'][:40]}": r["id"] for r in faq_rows}
+                    del_label = st.selectbox("Select FAQ to delete", list(del_options.keys()), key="del_select")
+                    confirm_del = st.checkbox("Confirm deletion", key="confirm_del")
+                    if st.button("🗑️ Delete FAQ", use_container_width=True, disabled=not confirm_del):
+                        try:
+                            target_id = del_options[del_label]
+                            delete_faq(DEFAULT_CSV, target_id)
+                            load_engine.clear()
+                            st.success(f"Deleted {target_id}.")
+                            st.rerun()
+                        except (ValueError, KeyError, FileNotFoundError) as exc:
+                            st.error(str(exc))
+
+        if st.button(
+            f"{'▾' if st.session_state.panel_unknown else '▸'} 🔍 Unknown Questions",
+            use_container_width=True,
+        ):
+            st.session_state.panel_unknown = not st.session_state.panel_unknown
+            st.rerun()
+
+        if st.session_state.panel_unknown:
+            if os.path.exists(UNKNOWN_LOG) and os.path.getsize(UNKNOWN_LOG) > 0:
+                log_df = pd.read_csv(UNKNOWN_LOG)
+                if log_df.empty:
+                    st.info("Nothing logged yet.")
+                else:
+                    st.dataframe(log_df, use_container_width=True, hide_index=True)
+            else:
+                st.info("Nothing logged yet.")
+            if st.button("🗑️ Clear log", use_container_width=True):
+                with open(UNKNOWN_LOG, "w", newline="", encoding="utf-8") as f:
+                    csv.writer(f).writerow(["timestamp", "question", "best_score"])
+                st.rerun()
+    else:
+        st.caption("Sign in as **Staff / Admin** to manage FAQs or review unknown questions.")
+
+# ------------------------------------------------------------------ main area
+user_label = profile["name"] if profile else "Visitor"
+role_label = profile["role"] if profile else "Guest"
+st.markdown(
+    f"""
+    <div class="hero-banner">
+        <div class="hero-title">🎓 College Helpdesk Assistant</div>
+        <div class="hero-sub">Instant answers on admissions, academics, placements, scholarships, exams & campus life.</div>
+        <span class="hero-pill">👤 {html.escape(user_label)} ({html.escape(role_label)})</span>
+        <span class="hero-pill">🧠 Mode: {html.escape(engine.method)}</span>
+        <span class="hero-pill">📚 {len(engine.questions)} FAQs</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+if profile is None:
+    st.info("Sign in from the **Helpdesk Portal** sidebar (or click **Continue as Guest Student**) to start chatting.")
+    st.stop()
 
 if not st.session_state.messages:
-    st.info("Try one of the sample questions below, or type your own question at the bottom.")
+    st.markdown("**Popular questions to get started:**")
     cols = st.columns(2)
     for idx, sample in enumerate(SAMPLE_QUESTIONS):
         if cols[idx % 2].button(sample, key=f"sample_{idx}", use_container_width=True):
-            submit_question(sample, engine, threshold)
+            submit_question(sample, engine, float(st.session_state.threshold))
             st.rerun()
 
 for msg_idx, msg in enumerate(st.session_state.messages):
     if msg["role"] == "user":
-        with st.chat_message("user"):
+        with st.chat_message("user", avatar="🧑‍🎓"):
             st.write(msg["content"])
     else:
         result = msg["result"]
         e = html.escape
-        with st.chat_message("assistant"):
+        with st.chat_message("assistant", avatar="🎓"):
             st.write(result["answer"])
             if result["confident"]:
                 badges = (
                     f'<span class="badge ok">{e(result["category"])}</span>'
                     f'<span class="badge">Similarity {result["score"]:.2f}</span>'
-                    f'<span class="badge muted">{e(result.get("method", engine.method))}</span>'
                 )
                 if result.get("method") == "hybrid" and result.get("semantic_score") is not None:
                     badges += (
@@ -223,7 +474,6 @@ for msg_idx, msg in enumerate(st.session_state.messages):
                 badges = (
                     f'<span class="badge warn">Fallback</span>'
                     f'<span class="badge warn">Best score {result["score"]:.2f}</span>'
-                    f'<span class="badge muted">{e(result.get("method", engine.method))}</span>'
                 )
             st.markdown(badges, unsafe_allow_html=True)
 
@@ -238,7 +488,7 @@ for msg_idx, msg in enumerate(st.session_state.messages):
                 for rel_idx, m in enumerate(related):
                     btn_label = f"{m['question']} ({m['category']}, {m['score']:.2f})"
                     if st.button(btn_label, key=f"rel_{msg_idx}_{rel_idx}", use_container_width=True):
-                        submit_question(m["question"], engine, threshold)
+                        submit_question(m["question"], engine, float(st.session_state.threshold))
                         st.rerun()
 
 if st.session_state.messages:
@@ -249,7 +499,7 @@ if st.session_state.messages:
             transcript.append(
                 {
                     "timestamp": msg.get("timestamp", ""),
-                    "role": "Student",
+                    "role": profile["name"],
                     "message": msg["content"],
                     "category": "",
                     "similarity": "",
@@ -271,17 +521,17 @@ if st.session_state.messages:
     c1, c2 = st.columns(2)
     with c1:
         st.download_button(
-            "⬇️ Download chat transcript (CSV)",
+            "⬇️ Export Chat (CSV)",
             pd.DataFrame(transcript).to_csv(index=False).encode("utf-8"),
             "chat_transcript.csv",
             "text/csv",
             use_container_width=True,
         )
     with c2:
-        if st.button("🧹 Clear conversation", use_container_width=True):
+        if st.button("🧹 Clear Chat", use_container_width=True):
             st.session_state.messages = []
             st.rerun()
 
-if user_input := st.chat_input("Type your question here..."):
-    submit_question(user_input, engine, threshold)
+if user_input := st.chat_input("Ask a college-related question..."):
+    submit_question(user_input, engine, float(st.session_state.threshold))
     st.rerun()
