@@ -1,0 +1,61 @@
+query,type,expected,spell_corrected,best_match_id,best_match_question,score,top3_ids,outcome
+Which degrees can I pursue at this college?,paraphrase,ACA-01,Which degrees can I pursue at this college?,ACA-01,What programs does the university offer?,0.4778,ACA-01 ACA-03 ACA-04,false fallback
+What is the procedure to get admitted?,paraphrase,ADM-01,What is the procedure to get admitted?,ADM-01,How can I apply for admission?,0.4867,ADM-01 ADM-02 ADM-08,false fallback
+What eligibility criteria must I meet for admission?,paraphrase,ADM-02,What eligibility criteria must I meet for admission?,ADM-02,What are the admission requirements?,0.7305,ADM-02 SCH-03 ADM-01,correct
+How costly is the tuition?,paraphrase,ADM-06,How costly is the tuition?,ADM-06,How much are the tuition fees?,0.8392,ADM-06 ADM-12 ADM-01,correct
+Are there any bursaries for students?,paraphrase,SCH-01,Are there any bursaries for students?,CMP-02,How do I apply for student accommodation?,0.3448,CMP-02 SCH-06 CMP-01,false fallback
+How do I request a scholarship?,paraphrase,SCH-02,How do I request a scholarship?,SCH-02,How can I apply for a scholarship?,0.4846,SCH-02 SCH-01 SCH-05,false fallback
+Can I live in a hostel on campus?,paraphrase,CMP-01,Can I live in a hostel on campus?,CMP-02,How do I apply for student accommodation?,0.4448,CMP-02 CMP-01 CMP-07,false fallback
+Which firms hire students from the college?,paraphrase,PLC-02,Which firms hire students from the college?,PLC-02,What companies usually recruit students from this college?,0.4996,PLC-02 CMP-01 ADM-10,false fallback
+What salary do students usually get in placements?,paraphrase,PLC-03,What salary do students usually get in placements?,PLC-02,What companies usually recruit students from this college?,0.5413,PLC-02 PLC-03 PLC-08,wrong answer
+When will my results be published?,paraphrase,EXM-06,When will my results be published?,EXM-06,When are the results announced?,1.0,EXM-06 SCH-10 ADM-01,correct
+Where do I download my admit card for the exam?,paraphrase,EXM-02,Where do I download my admit card for the exam?,ADM-08,Is there an entrance exam for admission?,0.3484,ADM-08 EXM-02 ADM-01,false fallback
+How many classes must I attend to be allowed in exams?,paraphrase,ACA-05,How many classes must I attend to be allowed in exams?,EXM-08,Is the use of calculators allowed in the exam hall?,0.4315,EXM-08 PLC-10 ACA-04,false fallback
+What is the process to get my answer sheet rechecked?,paraphrase,EXM-04,What is the process to get my answer sheet rechecked?,EXM-04,How do I apply for revaluation of my answer paper?,0.2784,EXM-04 EXM-10 ADM-01,false fallback
+Is there somewhere to get food on the campus?,paraphrase,CMP-09,Is there somewhere to get food on the campus?,CMP-09,Is there a canteen or cafeteria on campus?,0.8709,CMP-09 CMP-07 CMP-03,correct
+Does the college have a place to work out?,paraphrase,CMP-10,Does the college have a place to work out?,ACA-01,What programs does the university offer?,0.5559,ACA-01 CMP-01 ACA-03,wrong answer
+What is the time the library opens and closes?,paraphrase,CMP-08,What is the time the library opens and closes?,CMP-07,Is there a campus library?,0.3371,CMP-07 CMP-08 ADM-03,false fallback
+How long does a bachelor's degree take?,paraphrase,ACA-02,How long does a bachelor's degree take?,ACA-02,What is the duration of undergraduate programs?,0.6989,ACA-02 ACA-01 ACA-03,correct
+Is there a doctor available in college?,paraphrase,CMP-13,Is there a doctor available in college?,CMP-13,Is there a medical centre on campus?,0.3325,CMP-13 SCH-01 CMP-03,false fallback
+Do you provide coaching for interviews?,paraphrase,PLC-05,Do you provide coaching for interviews?,ACA-03,Does the university provide online courses?,0.2518,ACA-03 PLC-01 PLC-05,false fallback
+Is there a quota of seats for reserved categories?,paraphrase,ADM-11,Is there a quota of seats for reserved categories?,ADM-11,Is there a reservation quota for admission?,0.474,ADM-11 ADM-01 ADM-02,false fallback
+What marks do I need to pass a subject?,paraphrase,EXM-03,What marks do I need to pass a subject?,EXM-06,When are the results announced?,0.2934,EXM-06 EXM-03 ADM-05,false fallback
+How can I get a duplicate marksheet?,paraphrase,EXM-10,How can I get a duplicate marksheet?,EXM-10,How do I get a copy of my mark sheet or transcript?,0.6437,EXM-10 EXM-03 ADM-01,correct
+"I forgot my portal login password, what should I do?",paraphrase,CMP-06,"I forgot my portal login password, what should I do?",CMP-06,How can I reset my student portal password?,0.5582,CMP-06 ADM-01 ADM-02,correct
+Can a student receive two scholarships together?,paraphrase,SCH-08,Can a student receive two scholarships together?,SCH-06,Is there a scholarship for girl students?,0.4617,SCH-06 SCH-02 SCH-04,false fallback
+Wat scholarshps do you offer,spelling,SCH-01,Wat scholarships do you offer,ACA-01,What programs does the university offer?,0.3052,ACA-01 SCH-02 SCH-01,false fallback
+how do i apply for admisson,spelling,ADM-01,how do i apply for admission,ADM-01,How can I apply for admission?,1.0,ADM-01 SCH-02 ADM-02,correct
+what companys visit for placments,spelling,PLC-02,what company visit for placements,PLC-02,What companies usually recruit students from this college?,0.4468,PLC-02 PLC-08 PLC-03,false fallback
+when are semister exams conducted,spelling,EXM-01,when are semester exams conducted,EXM-01,When are the semester examinations held?,0.7471,EXM-01 ADM-08 EXM-07,correct
+hostal facility availble?,spelling,CMP-01,hostal facility available?,CMP-03,What facilities are available on campus?,0.8115,CMP-03 SCH-01 CMP-10,wrong answer
+how to download hal ticket,spelling,EXM-02,how to download hal ticket,EXM-02,How can I download my hall ticket?,0.6435,EXM-02 ADM-01 ADM-02,correct
+is there a gim in campus,spelling,CMP-10,is there a gim in campus,CMP-07,Is there a campus library?,0.4442,CMP-07 CMP-03 CMP-13,false fallback
+whats the minimun attendence,spelling,ACA-05,whats the minimum attendance,ACA-05,What is the minimum attendance required?,0.7887,ACA-05 PLC-06 ADM-01,correct
+is thre wifi on campas,spelling,CMP-11,is there wifi on campus,CMP-07,Is there a campus library?,0.4442,CMP-07 CMP-03 CMP-13,false fallback
+how to registr for placement cell,spelling,PLC-08,how to register for placement cell,PLC-08,How can I register with the placement cell?,1.0,PLC-08 PLC-07 SCH-02,correct
+intership opportunties,spelling,PLC-01,internship opportunities,PLC-01,Does the university provide internship opportunities?,0.645,PLC-01 PLC-11 ADM-01,correct
+revaluaton of answer paper,spelling,EXM-04,revaluation of answer paper,EXM-04,How do I apply for revaluation of my answer paper?,0.8804,EXM-04 ADM-01 ADM-02,correct
+tell me about scholarships,ambiguous,SCH-01|SCH-02|SCH-03,tell me about scholarships,SCH-02,How can I apply for a scholarship?,0.4846,SCH-02 SCH-01 SCH-05,false fallback
+what about placements,ambiguous,PLC-02|PLC-03|PLC-04|PLC-09,what about placements,PLC-08,How can I register with the placement cell?,0.3555,PLC-08 PLC-03 PLC-11,false fallback
+hostel,ambiguous,CMP-01|CMP-02,hostel,CMP-02,How do I apply for student accommodation?,0.485,CMP-02 CMP-01 ADM-01,false fallback
+library,ambiguous,CMP-07|CMP-08,library,CMP-07,Is there a campus library?,0.6034,CMP-07 CMP-08 ADM-01,correct
+admission,ambiguous,ADM-01|ADM-02|ADM-03,admission,ADM-01,How can I apply for admission?,0.4867,ADM-01 ADM-02 ADM-08,false fallback
+exam,ambiguous,EXM-01|EXM-02|EXM-07,exam,ADM-08,Is there an entrance exam for admission?,0.364,ADM-08 EXM-07 EXM-01,false fallback
+Can you book a train ticket to Delhi?,out_of_scope,OUT,Can you book a train ticket to Delhi?,EXM-02,How can I download my hall ticket?,0.455,EXM-02 ADM-01 ADM-02,refused (correct)
+Who is the prime minister of India?,out_of_scope,OUT,Who is the prime minister of India?,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+What is the price of gold today?,out_of_scope,OUT,What is the price of gold today?,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+How do I cook biryani?,out_of_scope,OUT,How do I cook biryani?,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+Recommend a good movie to watch,out_of_scope,OUT,Recommend a good movie to watch,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+Which team won the football match yesterday?,out_of_scope,OUT,Which team won the football match yesterday?,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+How do I lose weight fast?,out_of_scope,OUT,How do I lose weight fast?,SCH-10,What happens if I lose my scholarship due to low marks?,0.3524,SCH-10 ADM-01 ADM-02,refused (correct)
+What is the meaning of life?,out_of_scope,OUT,What is the meaning of life?,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+Write a poem about the sea,out_of_scope,OUT,Write a poem about the sea,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+How can I get a driving licence?,out_of_scope,OUT,How can I get a driving licence?,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+What is the best programming language to learn?,out_of_scope,OUT,What is the best programming language to learn?,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+Translate hello into Spanish,out_of_scope,OUT,Translate hello into Spanish,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+How do I open a bank account?,out_of_scope,OUT,How do I open a bank account?,ADM-03,When does the admission period open?,0.4137,ADM-03 ADM-01 ADM-02,refused (correct)
+Tell me the latest news,out_of_scope,OUT,Tell me the latest news,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+Where can I buy a laptop?,out_of_scope,OUT,Where can I buy a laptop?,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+How tall is Mount Everest?,out_of_scope,OUT,How tall is Mount Everest?,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)
+Can I book a hotel room for my parents?,out_of_scope,OUT,Can I book a hotel room for my parents?,CMP-02,How do I apply for student accommodation?,0.485,CMP-02 CMP-01 ADM-01,refused (correct)
+What is the speed of light?,out_of_scope,OUT,What is the speed of light?,ADM-01,How can I apply for admission?,0.0,ADM-01 ADM-02 ADM-03,refused (correct)

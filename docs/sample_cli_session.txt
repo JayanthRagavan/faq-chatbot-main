@@ -1,0 +1,44 @@
+================================================================
+  College Helpdesk Chatbot
+  70 FAQs | method: tfidf | threshold: 0.50
+  Type 'quit' or 'exit' to stop.
+================================================================
+
+Student:   (spelling corrected: companys -> company)
+
+Assistant: Companies participating in campus placements include IT services firms, product companies, core engineering firms and banks. The list of recruiters is published by the placement cell every year.
+Category: Placements | Similarity: 0.77
+Related questions:
+  - Does the university offer student housing?  [Campus Facilities, 0.16]
+  - Can I transfer from another college?  [Admissions, 0.12]
+
+Student: 
+Assistant: I am unable to answer this question. Please ask a question related to college services, or contact the college office.
+Best match was only 0.46 (threshold 0.50); the question was logged for review.
+Did you mean:
+  - How can I download my hall ticket?  [Examinations, 0.46]
+
+Student:   (spelling corrected: scholarsips -> scholarships, availble -> available)
+
+Assistant: Yes the university offers various scholarships based on academic performance and financial need.
+Category: Scholarships | Similarity: 1.00
+Related questions:
+  - What facilities are available on campus?  [Campus Facilities, 0.23]
+  - How can I apply for a scholarship?  [Scholarships, 0.21]
+
+Student: 
+Assistant: I am unable to answer this question. Please ask a question related to college services, or contact the college office.
+Best match was only 0.48 (threshold 0.50); the question was logged for review.
+Did you mean:
+  - How do I apply for student accommodation?  [Campus Facilities, 0.48]
+  - Does the university offer student housing?  [Campus Facilities, 0.38]
+
+Student: 
+Assistant: I am unable to answer this question. Please ask a question related to college services, or contact the college office.
+Best match was only 0.48 (threshold 0.50); the question was logged for review.
+Did you mean:
+  - What programs does the university offer?  [Academics, 0.48]
+  - Does the university provide online courses?  [Academics, 0.38]
+  - When do classes start?  [Academics, 0.36]
+
+Student: Assistant: Goodbye! Have a great day.

@@ -1,0 +1,61 @@
+query,expected,type
+Which degrees can I pursue at this college?,ACA-01,paraphrase
+What is the procedure to get admitted?,ADM-01,paraphrase
+What eligibility criteria must I meet for admission?,ADM-02,paraphrase
+How costly is the tuition?,ADM-06,paraphrase
+Are there any bursaries for students?,SCH-01,paraphrase
+How do I request a scholarship?,SCH-02,paraphrase
+Can I live in a hostel on campus?,CMP-01,paraphrase
+Which firms hire students from the college?,PLC-02,paraphrase
+What salary do students usually get in placements?,PLC-03,paraphrase
+When will my results be published?,EXM-06,paraphrase
+Where do I download my admit card for the exam?,EXM-02,paraphrase
+How many classes must I attend to be allowed in exams?,ACA-05,paraphrase
+What is the process to get my answer sheet rechecked?,EXM-04,paraphrase
+Is there somewhere to get food on the campus?,CMP-09,paraphrase
+Does the college have a place to work out?,CMP-10,paraphrase
+What is the time the library opens and closes?,CMP-08,paraphrase
+How long does a bachelor's degree take?,ACA-02,paraphrase
+Is there a doctor available in college?,CMP-13,paraphrase
+Do you provide coaching for interviews?,PLC-05,paraphrase
+Is there a quota of seats for reserved categories?,ADM-11,paraphrase
+What marks do I need to pass a subject?,EXM-03,paraphrase
+How can I get a duplicate marksheet?,EXM-10,paraphrase
+"I forgot my portal login password, what should I do?",CMP-06,paraphrase
+Can a student receive two scholarships together?,SCH-08,paraphrase
+Wat scholarshps do you offer,SCH-01,spelling
+how do i apply for admisson,ADM-01,spelling
+what companys visit for placments,PLC-02,spelling
+when are semister exams conducted,EXM-01,spelling
+hostal facility availble?,CMP-01,spelling
+how to download hal ticket,EXM-02,spelling
+is there a gim in campus,CMP-10,spelling
+whats the minimun attendence,ACA-05,spelling
+is thre wifi on campas,CMP-11,spelling
+how to registr for placement cell,PLC-08,spelling
+intership opportunties,PLC-01,spelling
+revaluaton of answer paper,EXM-04,spelling
+tell me about scholarships,SCH-01|SCH-02|SCH-03,ambiguous
+what about placements,PLC-02|PLC-03|PLC-04|PLC-09,ambiguous
+hostel,CMP-01|CMP-02,ambiguous
+library,CMP-07|CMP-08,ambiguous
+admission,ADM-01|ADM-02|ADM-03,ambiguous
+exam,EXM-01|EXM-02|EXM-07,ambiguous
+Can you book a train ticket to Delhi?,OUT,out_of_scope
+Who is the prime minister of India?,OUT,out_of_scope
+What is the price of gold today?,OUT,out_of_scope
+How do I cook biryani?,OUT,out_of_scope
+Recommend a good movie to watch,OUT,out_of_scope
+Which team won the football match yesterday?,OUT,out_of_scope
+How do I lose weight fast?,OUT,out_of_scope
+What is the meaning of life?,OUT,out_of_scope
+Write a poem about the sea,OUT,out_of_scope
+How can I get a driving licence?,OUT,out_of_scope
+What is the best programming language to learn?,OUT,out_of_scope
+Translate hello into Spanish,OUT,out_of_scope
+How do I open a bank account?,OUT,out_of_scope
+Tell me the latest news,OUT,out_of_scope
+Where can I buy a laptop?,OUT,out_of_scope
+How tall is Mount Everest?,OUT,out_of_scope
+Can I book a hotel room for my parents?,OUT,out_of_scope
+What is the speed of light?,OUT,out_of_scope

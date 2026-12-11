@@ -1,0 +1,31 @@
+query,expected,type
+Which courses can I study here?,ACA-01,paraphrase
+What steps do I follow to get admitted?,ADM-01,paraphrase
+What qualifications are needed to join?,ADM-02,paraphrase
+How much does the yearly fee cost?,ADM-06,paraphrase
+Can I get financial aid?,SCH-01,paraphrase
+Is it possible to stay in a hostel?,CMP-01,paraphrase
+Which companies come for recruitment?,PLC-02,paraphrase
+What is the typical salary offered in campus drives?,PLC-03,paraphrase
+When will the exam results be declared?,EXM-06,paraphrase
+How can I get my hall ticket online?,EXM-02,paraphrase
+Do I need attendance to write exams?,ACA-05,paraphrase
+Where can I eat on campus?,CMP-09,paraphrase
+Is internet available in the hostel and library?,CMP-11,paraphrase
+How do I recheck my marks after the result?,EXM-04,paraphrase
+Who do I call about admissions?,ADM-04,paraphrase
+Wat scholarsips are available,SCH-01,spelling
+how to aply for admision,ADM-01,spelling
+is there a placment training,PLC-05,spelling
+when is the semster exam,EXM-01,spelling
+libary timings,CMP-08,spelling
+Can you book a flight ticket for me?,OUT,out_of_scope
+Who won the cricket world cup?,OUT,out_of_scope
+What is the weather like today?,OUT,out_of_scope
+Give me a recipe for chocolate cake,OUT,out_of_scope
+How do I invest in the stock market?,OUT,out_of_scope
+Tell me a joke,OUT,out_of_scope
+What is the capital of France?,OUT,out_of_scope
+Which phone should I buy?,OUT,out_of_scope
+tell me about fees,ADM-06|ADM-12|ADM-13,ambiguous
+information about exams,EXM-01|EXM-03|EXM-07,ambiguous

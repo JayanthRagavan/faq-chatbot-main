@@ -1,0 +1,141 @@
+import csv
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import chatbot.faq_engine as faq_engine  # noqa: E402
+from chatbot.faq_engine import FAQEngine  # noqa: E402
+from chatbot.preprocess import preprocess  # noqa: E402
+from chatbot.spellcheck import SpellCorrector  # noqa: E402
+
+REQUIRED_CATEGORIES = {"Admissions", "Academics", "Placements", "Scholarships", "Examinations", "Campus Facilities"}
+
+
+@pytest.fixture(autouse=True)
+def _isolated_log(tmp_path, monkeypatch):
+    monkeypatch.setattr(faq_engine, "UNKNOWN_LOG", str(tmp_path / "unknown.csv"))
+
+
+@pytest.fixture(scope="module")
+def engine():
+    return FAQEngine(method="tfidf")
+
+
+# ---- knowledge base -------------------------------------------------------
+
+def test_knowledge_base_meets_brief(engine):
+    assert len(engine.questions) >= 50
+    assert REQUIRED_CATEGORIES <= set(engine.categories)
+    assert len(set(engine.ids)) == len(engine.ids)          # ids are unique
+
+
+def test_new_row_is_picked_up_without_code_change(tmp_path):
+    path = tmp_path / "kb.csv"
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["question", "answer"])                   # category / id optional
+        w.writerow(["Is there a swimming pool?", "Yes, an Olympic size pool."])
+        w.writerow(["Where is the hostel mess?", "Behind block C."])
+    r = FAQEngine(str(path), method="tfidf", threshold=0.3).ask("swimming pool available?")
+    assert r["confident"] and r["category"] == "General" and "pool" in r["answer"]
+
+
+# ---- NLP ------------------------------------------------------------------
+
+def test_preprocess_lowercases_removes_stopwords_lemmatizes_and_maps_synonyms():
+    assert preprocess("Where is the Dorm?") == "housing"
+    assert "fee" in preprocess("How much is tuition?").split()
+    assert "the" not in preprocess("the library").split()
+
+
+def test_spelling_correction_fixes_typos_but_not_valid_words():
+    sc = SpellCorrector(["scholarship application admission placement"])
+    fixed, changes = sc.correct("scholarsip and placment")
+    assert fixed == "scholarship and placement" and len(changes) == 2
+    assert sc.correct("flight")[0] == "flight"               # unrelated word untouched
+
+
+def test_engine_handles_misspelled_query(engine):
+    r = engine.ask("Are scholarsips availble?")
+    assert r["confident"] and r["matched_question"] == "Are scholarships available?"
+    assert r["corrections"]
+
+
+# ---- retrieval / threshold / fallback ----------------------------------------
+
+def test_exact_faq_returns_answer_category_and_score(engine):
+    r = engine.ask("Is there a campus library?")
+    assert r["confident"] and r["category"] == "Campus Facilities" and r["score"] > 0.9
+
+
+def test_top_three_are_returned_sorted(engine):
+    r = engine.ask("scholarship", threshold=0.0)
+    scores = [m["score"] for m in r["top_matches"]]
+    assert len(scores) == 3 and scores == sorted(scores, reverse=True)
+
+
+def test_out_of_scope_gets_fallback_and_is_logged(engine):
+    r = engine.ask("Can you book a flight ticket for me?")
+    assert not r["confident"] and r["category"] is None
+    assert r["answer"] == faq_engine.FALLBACK_MESSAGE
+    assert os.path.getsize(faq_engine.UNKNOWN_LOG) > 0
+
+
+def test_threshold_is_configurable(engine):
+    q = "Which degrees can I pursue at this college?"
+    assert engine.ask(q, threshold=0.3)["confident"]
+    assert not engine.ask(q, threshold=0.9)["confident"]
+
+
+def test_empty_question_is_safe(engine):
+    r = engine.ask("   ")
+    assert not r["confident"] and r["top_matches"] == []
+
+
+def test_unknown_method_is_rejected():
+    with pytest.raises(ValueError):
+        FAQEngine(method="magic")
+
+
+def test_auto_method_never_crashes():
+    e = FAQEngine(method="auto")                              # falls back to TF-IDF when offline
+    assert e.method in {"tfidf", "embeddings"}
+    assert e.ask("Are scholarships available?")["confident"]
+
+
+# ---- embeddings (skipped when the model cannot be loaded) -------------------
+
+def _embeddings_engine():
+    try:
+        return FAQEngine(method="embeddings")
+    except Exception:
+        return None
+
+
+def test_embeddings_match_by_meaning():
+    e = _embeddings_engine()
+    if e is None:
+        pytest.skip("sentence-transformers model not available")
+    r = e.ask("Are there places for students to stay?")
+    assert r["confident"] and r["category"] == "Campus Facilities"
+    assert not e.ask("Who won the World Cup?")["confident"]
+
+
+def test_add_faq_helper_creates_unique_id_and_rejects_duplicate(tmp_path):
+    from chatbot.knowledge_base import add_faq
+    path = tmp_path / "faqs.csv"
+    path.write_text("id,category,question,answer\nPLC-01,Placements,Existing question,Existing answer\n", encoding="utf-8")
+    assert add_faq(str(path), "Placements", "New question?", "New answer.") == "PLC-02"
+    with pytest.raises(ValueError, match="already exists"):
+        add_faq(str(path), "Placements", "new question?", "Another answer")
+
+
+def test_add_faq_helper_rejects_empty_fields(tmp_path):
+    from chatbot.knowledge_base import add_faq
+    path = tmp_path / "faqs.csv"
+    path.write_text("id,category,question,answer\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="required"):
+        add_faq(str(path), "Placements", "", "Answer")

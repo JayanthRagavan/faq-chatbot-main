@@ -1,0 +1,73 @@
+"""
+main.py - command-line interface for the College Helpdesk Chatbot
+
+    python main.py                          # auto: embeddings if available, else TF-IDF
+    python main.py --method tfidf           # force the TF-IDF pipeline
+    python main.py --threshold 0.6          # stricter confidence threshold
+    python main.py --csv path/to/faqs.csv   # use another knowledge base
+
+Streamlit web interface:  streamlit run ui/streamlit_ui.py
+"""
+
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from chatbot.faq_engine import DEFAULT_CSV, FAQEngine
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="College Helpdesk Chatbot (CLI)")
+    ap.add_argument("--method", default="auto", choices=["auto", "tfidf", "embeddings"])
+    ap.add_argument("--threshold", type=float, default=None, help="confidence threshold (0-1)")
+    ap.add_argument("--csv", default=DEFAULT_CSV, help="knowledge-base CSV")
+    args = ap.parse_args()
+
+    engine = FAQEngine(args.csv, threshold=args.threshold, method=args.method)
+
+    print("=" * 64)
+    print("  College Helpdesk Chatbot")
+    print(f"  {len(engine.questions)} FAQs | method: {engine.method} | threshold: {engine.threshold:.2f}")
+    if engine.fallback_reason:
+        print(f"  note: {engine.fallback_reason}")
+    print("  Type 'quit' or 'exit' to stop.")
+    print("=" * 64)
+
+    while True:
+        try:
+            question = input("\nStudent: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nGoodbye!")
+            break
+        if not question:
+            continue
+        if question.lower() in {"quit", "exit", "bye"}:
+            print("Assistant: Goodbye! Have a great day.")
+            break
+
+        r = engine.ask(question)
+        if r["corrections"]:
+            fixes = ", ".join(f"{a} -> {b}" for a, b in r["corrections"].items())
+            print(f"  (spelling corrected: {fixes})")
+        print(f"\nAssistant: {r['answer']}")
+        if r["confident"]:
+            print(f"Category: {r['category']} | Similarity: {r['score']:.2f}")
+            if r["ambiguous"]:
+                print("  (several FAQs match about equally - see the related questions)")
+            related = r["top_matches"][1:]
+            if related:
+                print("Related questions:")
+                for m in related:
+                    print(f"  - {m['question']}  [{m['category']}, {m['score']:.2f}]")
+        else:
+            print(f"Best match was only {r['score']:.2f} (threshold {engine.threshold:.2f}); the question was logged for review.")
+            if r["top_matches"]:
+                print("Did you mean:")
+                for m in r["top_matches"]:
+                    print(f"  - {m['question']}  [{m['category']}, {m['score']:.2f}]")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,189 @@
+"""
+FAQ chatbot engine
+
+Ties the modules together:
+  1. Loads the knowledge base from data/faqs.csv (id, category, question, answer)
+  2. Builds a retrieval index once at startup (TF-IDF or sentence embeddings)
+  3. For every user query:
+       a. corrects spelling against the knowledge-base vocabulary
+       b. preprocesses it (TF-IDF mode) or embeds it (embeddings mode)
+       c. ranks all FAQs by cosine similarity and keeps the top 3
+       d. compares the best score with a configurable confidence threshold
+       e. answers, or falls back and logs the unsupported question
+
+Adding knowledge never needs a code change: append a row to the CSV
+(only `question` and `answer` are required; `category` and `id` are optional).
+
+Public API:
+  FAQEngine(csv_path, threshold=None, method="auto")
+      .ask(question, threshold=None, top_k=3) -> dict
+"""
+
+import csv
+import os
+from datetime import datetime
+
+import pandas as pd
+
+from chatbot.preprocess import SYNONYMS, preprocess
+from chatbot.similarity import get_top_k
+from chatbot.spellcheck import SpellCorrector
+from chatbot.vectorizer import build_tfidf, transform_query
+
+# Default confidence threshold per method (chosen on evaluation/validation_set.csv
+# with `python evaluation/evaluate.py --calibrate --method <name>`).
+DEFAULT_THRESHOLDS = {"tfidf": 0.50, "embeddings": 0.40}
+
+# Out-of-scope guard (TF-IDF only): at least this share of the query's content words
+# must exist in the knowledge base. Sentence embeddings capture meaning instead, so 0.
+MIN_COVERAGE = {"tfidf": 0.5, "embeddings": 0.0}
+
+# Below  suggest_ratio * threshold  the bot does not even offer "did you mean".
+SUGGEST_RATIO = 0.5
+# If #1 and #2 are closer than this, the question is flagged as ambiguous.
+AMBIGUITY_MARGIN = 0.05
+
+_BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_CSV = os.path.join(_BASE_DIR, "data", "faqs.csv")
+UNKNOWN_LOG = os.path.join(_BASE_DIR, "logs", "unknown_questions.csv")
+
+FALLBACK_MESSAGE = (
+    "I am unable to answer this question. "
+    "Please ask a question related to college services, or contact the college office."
+)
+
+
+class FAQEngine:
+    """
+    Parameters
+    ----------
+    csv_path  : knowledge-base CSV (needs `question` and `answer` columns)
+    threshold : minimum cosine similarity needed to answer (None = method default)
+    method    : "auto" (default): sentence embeddings if sentence-transformers and its
+                model are available, otherwise TF-IDF.  "tfidf" / "embeddings" force one.
+                The method actually used is stored in `self.method`.
+    """
+
+    def __init__(self, csv_path: str = DEFAULT_CSV, threshold: float | None = None, method: str = "auto"):
+        if method not in {*DEFAULT_THRESHOLDS, "auto"}:
+            raise ValueError(f"method must be one of {sorted([*DEFAULT_THRESHOLDS, 'auto'])}")
+        self.requested_method = method
+        self.fallback_reason = None
+        self._load_faqs(csv_path)
+        if method == "auto":
+            try:
+                self._set_method("embeddings", threshold)
+            except Exception as exc:  # package or model not available (offline, not installed)
+                self.fallback_reason = f"Sentence-embedding model unavailable ({type(exc).__name__}); using TF-IDF instead."
+                self._set_method("tfidf", threshold)
+        else:
+            self._set_method(method, threshold)
+        self._ensure_log_file()
+
+    def _set_method(self, method: str, threshold: float | None) -> None:
+        self.method = method
+        self.threshold = DEFAULT_THRESHOLDS[method] if threshold is None else threshold
+        self.min_coverage = MIN_COVERAGE[method]
+        self._build_index()
+
+    # -- initialisation -----------------------------------------------------
+
+    def _load_faqs(self, csv_path: str) -> None:
+        df = pd.read_csv(csv_path).dropna(subset=["question", "answer"]) if os.path.exists(csv_path) else None
+        if df is None:
+            raise FileNotFoundError(f"Knowledge base not found: {csv_path}")
+        if "question" not in df.columns or "answer" not in df.columns:
+            raise ValueError(f"CSV at '{csv_path}' must contain 'question' and 'answer' columns.")
+        df = df.reset_index(drop=True)
+        self.questions: list[str] = df["question"].astype(str).tolist()
+        self.answers: list[str] = df["answer"].astype(str).tolist()
+        self.categories: list[str] = (
+            df["category"].fillna("General").astype(str).tolist() if "category" in df.columns else ["General"] * len(df)
+        )
+        self.ids: list[str] = df["id"].astype(str).tolist() if "id" in df.columns else [f"Q{i + 1}" for i in range(len(df))]
+        self.kb_vocab = set(" ".join(preprocess(t) for t in self.questions + self.answers).split())
+        self.speller = SpellCorrector(self.questions + self.answers, extra_words=SYNONYMS)
+
+    def _build_index(self) -> None:
+        if self.method == "embeddings":
+            from chatbot.embedder import build_embeddings
+
+            self.index = build_embeddings(self.questions)
+        else:
+            # Index question text only: answers would pull unrelated questions together.
+            self.vectorizer, self.index = build_tfidf([preprocess(q) for q in self.questions])
+
+    def _coverage(self, text: str) -> float:
+        """Share of the query's content words that appear anywhere in the knowledge base."""
+        tokens = preprocess(text).split()
+        return sum(t in self.kb_vocab for t in tokens) / len(tokens) if tokens else 0.0
+
+    def _ensure_log_file(self) -> None:
+        os.makedirs(os.path.dirname(UNKNOWN_LOG), exist_ok=True)
+        if not os.path.exists(UNKNOWN_LOG) or os.path.getsize(UNKNOWN_LOG) == 0:
+            with open(UNKNOWN_LOG, "w", newline="", encoding="utf-8") as f:
+                csv.writer(f).writerow(["timestamp", "question", "best_score"])
+
+    @property
+    def categories_list(self) -> list[str]:
+        return sorted(set(self.categories))
+
+    # -- public API ---------------------------------------------------------
+
+    def ask(self, question: str, threshold: float | None = None, top_k: int = 3) -> dict:
+        """
+        Answer *question*. Returns a dict with:
+          answer, score, category, matched_question, confident, ambiguous,
+          corrected_query, corrections, top_matches[{id, question, category, score}]
+        `threshold` overrides the engine default for this call only.
+        """
+        threshold = self.threshold if threshold is None else threshold
+        question = (question or "").strip()
+        corrected, corrections = self.speller.correct(question)
+
+        if self.method == "embeddings":
+            from chatbot.embedder import embed_query
+
+            query_vec = embed_query(corrected)
+        else:
+            query_vec = transform_query(self.vectorizer, preprocess(corrected))
+
+        ranked = get_top_k(query_vec, self.index, top_k) if question else []
+        top_matches = [
+            {"id": self.ids[i], "question": self.questions[i], "category": self.categories[i], "score": round(s, 4)}
+            for i, s in ranked
+            if s > 0                       # never suggest a zero-similarity FAQ
+        ]
+        best_idx, best_score = ranked[0] if ranked else (0, 0.0)
+        coverage = self._coverage(corrected)
+        confident = bool(ranked) and best_score >= threshold and best_score > 0 and coverage >= self.min_coverage
+        ambiguous = confident and len(ranked) > 1 and (best_score - ranked[1][1]) < AMBIGUITY_MARGIN
+
+        if confident:
+            answer, category = self.answers[best_idx], self.categories[best_idx]
+        else:
+            answer, category = FALLBACK_MESSAGE, None
+            if question:
+                self._log_unknown(question, best_score)
+            # Only offer "did you mean" when something is at least vaguely close.
+            if best_score < SUGGEST_RATIO * threshold:
+                top_matches = []
+
+        return {
+            "answer": answer,
+            "score": round(best_score, 4),
+            "category": category,
+            "matched_question": self.questions[best_idx] if ranked else None,
+            "confident": confident,
+            "ambiguous": ambiguous,
+            "coverage": round(coverage, 2),
+            "corrected_query": corrected,
+            "corrections": corrections,
+            "top_matches": top_matches,
+        }
+
+    # -- logging ------------------------------------------------------------
+
+    def _log_unknown(self, question: str, score: float) -> None:
+        with open(UNKNOWN_LOG, "a", newline="", encoding="utf-8") as f:
+            csv.writer(f).writerow([datetime.now().strftime("%Y-%m-%d %H:%M:%S"), question, round(score, 4)])

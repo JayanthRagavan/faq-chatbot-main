@@ -1,0 +1,71 @@
+id,category,question,answer
+ADM-01,Admissions,How can I apply for admission?,You can apply online through the university admissions portal by submitting the application form and required documents.
+ADM-02,Admissions,What are the admission requirements?,Admission requirements typically include academic transcripts identification documents and proof of English proficiency if applicable.
+ADM-03,Admissions,When does the admission period open?,The admission period usually opens several months before the start of each academic semester.
+ADM-04,Admissions,How can I contact the admissions office?,You can contact the admissions office through email or phone listed on the university's official website.
+ADM-05,Admissions,Do international students need a visa?,Yes international students must obtain a student visa before beginning their studies.
+ADM-06,Admissions,How much are the tuition fees?,Tuition fees vary depending on the program and level of study. Please check the university website for detailed fee structures.
+ADM-07,Admissions,What documents are required at the time of admission?,"Bring your mark sheets, transfer or migration certificate, identity proof, passport size photographs and the entrance exam score card. Originals are verified at the admission desk."
+ADM-08,Admissions,Is there an entrance exam for admission?,"Yes. Undergraduate admission is based on a recognised national or state entrance exam score, and postgraduate admission uses the relevant national test or a college-level test."
+ADM-09,Admissions,What is the last date to submit the application form?,The last date is published on the admissions page every year. Late applications are accepted only until the date shown with a late fee.
+ADM-10,Admissions,Can I transfer from another college?,Lateral and credit transfers are considered when seats are vacant. Apply to the admissions office with your transcripts and a no objection letter from your current college.
+ADM-11,Admissions,Is there a reservation quota for admission?,Yes. Seats are reserved for categories as per government norms. Details of the quota and the documents needed are listed in the admission brochure.
+ADM-12,Admissions,How do I pay the application fee?,"The application fee can be paid online by card, net banking or UPI on the admissions portal. A receipt is emailed immediately after payment."
+ADM-13,Admissions,Can I withdraw my admission and get a refund?,Yes. A withdrawal request made before the commencement of classes receives a refund of fees after a small processing deduction. Refunds reduce after classes begin.
+ACA-01,Academics,What programs does the university offer?,The university offers undergraduate and postgraduate programs in fields such as engineering business computer science economics and social sciences.
+ACA-02,Academics,What is the duration of undergraduate programs?,Most undergraduate programs take three to four years to complete depending on the program.
+ACA-03,Academics,Does the university provide online courses?,Yes several programs and courses are available in online or blended learning formats.
+ACA-04,Academics,When do classes start?,Class start dates are announced in the academic calendar available on the university website.
+ACA-05,Academics,What is the minimum attendance required?,Students must maintain at least 75 percent attendance in each subject to be eligible to write the semester examinations.
+ACA-06,Academics,Can I change my branch or major after the first year?,"Branch change is possible after the first year, based on CGPA and seat availability in the requested branch. Applications open at the start of the second year."
+ACA-07,Academics,How many credits are needed to graduate?,The number of credits depends on the programme. Most four year undergraduate degrees require between 160 and 180 credits including electives and projects.
+ACA-08,Academics,Is there a minor or elective option in the curriculum?,Yes. Students can choose open electives from other departments and can complete a minor specialisation alongside their major from the third semester.
+ACA-09,Academics,How do I get my academic calendar?,"The academic calendar with teaching days, holidays and examination dates is published on the college website and the student portal before every semester."
+ACA-10,Academics,Does the college offer postgraduate programs such as M.Tech or MBA?,Yes. The college offers M.Tech programmes in several engineering branches and an MBA programme. Eligibility depends on the programme and entrance score.
+ACA-11,Academics,How do I apply for a project or thesis supervisor?,"Final year students submit their topic preference to the department project coordinator. Supervisors are allotted based on topic, faculty availability and CGPA."
+PLC-01,Placements,Does the university provide internship opportunities?,Many programs offer internship opportunities through partnerships with industry organizations.
+PLC-02,Placements,What companies usually recruit students from this college?,"Companies participating in campus placements include IT services firms, product companies, core engineering firms and banks. The list of recruiters is published by the placement cell every year."
+PLC-03,Placements,What is the average placement package?,"The average package varies by branch and year. The placement cell publishes a yearly placement report with the highest, average and median packages."
+PLC-04,Placements,When does the campus placement season begin?,"Campus placements usually begin in the first semester of the final year, after pre-placement training is completed."
+PLC-05,Placements,Is there training for aptitude and interview preparation?,"Yes. The placement cell runs aptitude, coding, group discussion and mock interview training starting from the third year."
+PLC-06,Placements,What is the minimum CGPA required to sit for placements?,Most recruiters ask for a minimum CGPA of 6.0 with no active backlogs. Individual companies can set higher cut-offs.
+PLC-07,Placements,Does the placement cell help with higher studies or startups?,"Yes. The placement cell and the incubation centre guide students on higher studies, entrepreneurship and startup funding."
+PLC-08,Placements,How can I register with the placement cell?,Register on the placement portal with your resume and academic details during the pre-final year. Registration is mandatory to attend any company drive.
+PLC-09,Placements,What percentage of students get placed each year?,Placement percentage differs by branch and year. The latest figures are published in the annual placement report on the college website.
+PLC-10,Placements,Can I attend off-campus interviews while placement is going on?,"Students may attend off-campus interviews after informing the placement cell, as long as they do not miss scheduled campus drives or examinations."
+PLC-11,Placements,Are there pre-placement offers from internships?,Yes. Companies often convert strong interns into pre-placement offers. Such students may be debarred from further campus drives as per the placement policy.
+SCH-01,Scholarships,Are scholarships available?,Yes the university offers various scholarships based on academic performance and financial need.
+SCH-02,Scholarships,How can I apply for a scholarship?,Scholarship applications can be submitted through the university scholarship portal during the application period.
+SCH-03,Scholarships,What is the eligibility for merit scholarships?,Merit scholarships are given to students with high entrance ranks and to those maintaining a CGPA above the prescribed cut-off in each year of study.
+SCH-04,Scholarships,Are there scholarships for students from economically weaker sections?,Yes. Need-based scholarships and fee concessions are available for students whose family income is below the limit set by the scholarship committee.
+SCH-05,Scholarships,Is there a sports scholarship?,"Yes. Students who have represented at state, national or international level can apply for sports scholarships through the sports department."
+SCH-06,Scholarships,Is there a scholarship for girl students?,Yes. The college and several government schemes offer scholarships and fee waivers for girl students. Details are on the scholarship portal.
+SCH-07,Scholarships,What is the deadline to apply for scholarships?,Scholarship deadlines are announced on the portal at the start of each academic year. Applications after the deadline are normally not considered.
+SCH-08,Scholarships,Can I hold more than one scholarship at a time?,A student can hold a college scholarship together with an external scholarship only if the rules of both schemes allow it.
+SCH-09,Scholarships,How is the scholarship amount paid?,Scholarships are either adjusted against the tuition fee or credited directly to the student's bank account after verification of documents.
+SCH-10,Scholarships,What happens if I lose my scholarship due to low marks?,Most scholarships are renewed every year. If your CGPA falls below the required level the scholarship is suspended and can be reinstated when you meet the requirement again.
+SCH-11,Scholarships,Does the college help with education loans?,Yes. The college has tie-ups with banks and provides bonafide and fee certificates needed for education loan applications.
+EXM-01,Examinations,When are the semester examinations held?,"Semester examinations are held twice a year, usually in November-December and April-May. Exact dates are given in the academic calendar."
+EXM-02,Examinations,How can I download my hall ticket?,"Hall tickets are available for download on the student portal about one week before the exams, provided your fees and attendance requirements are cleared."
+EXM-03,Examinations,What is the passing mark in each subject?,"A student must score at least 40 percent overall in each subject, including the internal assessment, to pass."
+EXM-04,Examinations,How do I apply for revaluation of my answer paper?,Apply for revaluation on the examination portal within seven days of result declaration and pay the revaluation fee for each paper.
+EXM-05,Examinations,What happens if I miss an exam due to illness?,Submit a medical certificate to the examination office within three days. The controller may permit a make-up examination at the next supplementary session.
+EXM-06,Examinations,When are the results announced?,Results are normally announced within four to six weeks after the last examination and are published on the student portal.
+EXM-07,Examinations,How do I apply for a supplementary exam?,Students with backlogs can register for supplementary exams on the examination portal before the published last date by paying the exam fee.
+EXM-08,Examinations,Is the use of calculators allowed in the exam hall?,"Only non-programmable scientific calculators approved by the department are allowed, and only when the question paper permits."
+EXM-09,Examinations,What is the grading system?,"The college follows a ten point grading system. Marks are converted to letter grades and grade points, and the CGPA is calculated from all semesters."
+EXM-10,Examinations,How do I get a copy of my mark sheet or transcript?,Request a duplicate mark sheet or official transcript from the examination office with the prescribed fee. It is ready within a week.
+EXM-11,Examinations,What is the penalty for malpractice in examinations?,Malpractice cases are referred to the examination discipline committee. Penalties range from cancellation of the paper to debarment from future examinations.
+CMP-01,Campus Facilities,Does the university offer student housing?,Yes the university provides on-campus housing options for students subject to availability.
+CMP-02,Campus Facilities,How do I apply for student accommodation?,Students can apply for accommodation through the student housing portal after receiving admission confirmation.
+CMP-03,Campus Facilities,What facilities are available on campus?,Campus facilities include libraries laboratories sports centers cafeterias and student study spaces.
+CMP-04,Campus Facilities,Where is the university located?,The university campus is located in the main city area with easy access to public transportation.
+CMP-05,Campus Facilities,What student support services are available?,Student support services include academic advising career counseling mental health support and tutoring services.
+CMP-06,Campus Facilities,How can I reset my student portal password?,"You can reset your password by clicking the ""Forgot Password"" option on the student portal login page."
+CMP-07,Campus Facilities,Is there a campus library?,Yes the university library provides access to books journals digital resources and study areas for students.
+CMP-08,Campus Facilities,What are the library timings?,The library is open from 8 am to 8 pm on working days and 9 am to 5 pm on Saturdays. It stays open late during examination weeks.
+CMP-09,Campus Facilities,Is there a canteen or cafeteria on campus?,"Yes. The campus has a main canteen and food courts serving breakfast, lunch and snacks at student friendly prices."
+CMP-10,Campus Facilities,Does the campus have a gym or sports facilities?,"Yes. The campus has a gymnasium, indoor games hall, cricket and football grounds, and courts for basketball and volleyball."
+CMP-11,Campus Facilities,Is Wi-Fi available on campus?,"Yes. Wi-Fi is available in academic blocks, hostels and the library. Log in with your student ID and password."
+CMP-12,Campus Facilities,Is there a college bus service?,"Yes. College buses run on major city routes. Route maps, timings and bus pass details are available at the transport office."
+CMP-13,Campus Facilities,Is there a medical centre on campus?,"Yes. A medical centre with a doctor and nurse is open on working days, and an ambulance is available for emergencies."
