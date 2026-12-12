@@ -52,7 +52,7 @@ def main() -> None:
             print("Assistant: Goodbye! Have a great day.")
             break
 
-        r = engine.ask(question)
+        r = engine.ask(question, top_k=4)
         if r["corrections"]:
             fixes = ", ".join(f"{a} -> {b}" for a, b in r["corrections"].items())
             print(f"  (spelling corrected: {fixes})")
@@ -64,7 +64,7 @@ def main() -> None:
             print(f"Category: {r['category']} | {score_info}")
             if r["ambiguous"]:
                 print("  (several FAQs match about equally - see the related questions)")
-            related = r["top_matches"][1:]
+            related = r["top_matches"][1:4]
             if related:
                 print("Related questions:")
                 for m in related:
@@ -73,7 +73,7 @@ def main() -> None:
             print(f"Best match was only {r['score']:.2f} (threshold {engine.threshold:.2f}); the question was logged for review.")
             if r["top_matches"]:
                 print("Did you mean:")
-                for m in r["top_matches"]:
+                for m in r["top_matches"][:3]:
                     print(f"  - {m['question']}  [{m['category']}, {m['score']:.2f}]")
 
 

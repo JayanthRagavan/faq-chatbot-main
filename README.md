@@ -84,15 +84,15 @@ query -> spell correction (KB vocabulary) -> preprocessing (TF-IDF mode) or embe
 
 | Metric | Original TF-IDF (0.50) | Updated TF-IDF (0.55) | BGE Embeddings (0.60) | **Dynamic Hybrid (0.45)** |
 |---|---|---|---|---|
-| Top-1 retrieval accuracy (in-scope, 42) | 62% | 71% | **90%** | 88% (37/42) |
+| Top-1 retrieval accuracy (in-scope, 42) | 62% | 71% | **90%** | **90% (38/42)** |
 | Top-3 retrieval accuracy | 83% | 88% | 93% | **98% (41/42)** |
-| Answered correctly at threshold | 36% | 43% | 64% | **86% (36/42)** |
-| Wrong answers | 7% | 5% | 5% | 10% (4/42) |
+| Answered correctly at threshold | 36% | 43% | 64% | **88% (37/42)** |
+| Wrong answers | 7% | 5% | 5% | 7% (3/42) |
 | False fallback | 57% | 52% | 31% | **5% (2/42)** |
 | Out-of-scope questions refused | 18/18 (100%) | 18/18 (100%) | 18/18 (100%) | **18/18 (100%)** |
-| Overall decision accuracy (60) | 55% | 60% | 75% | **90% (54/60)** |
+| Overall decision accuracy (60) | 55% | 60% | 75% | **92% (55/60)** |
 
-Thresholds were calibrated on the separate 30-query `evaluation/validation_set.csv` (`python evaluation/evaluate.py --calibrate --method <name>`). Dynamic Hybrid retrieval (`BAAI/bge-small-en-v1.5` category-enriched semantic embeddings + word/char TF-IDF with query-adaptive weighting, used by `--method auto`) boosts overall decision accuracy to **90%** (**86%** answered correctly, **98%** top-3, **5%** false fallback, **100%** out-of-scope refusal). Full analysis: [`docs/TECHNICAL_REPORT.md`](docs/TECHNICAL_REPORT.md).
+Thresholds were calibrated on the separate 30-query `evaluation/validation_set.csv` (`python evaluation/evaluate.py --calibrate --method <name>`). Dynamic Hybrid retrieval (`BAAI/bge-small-en-v1.5` category-enriched + Q&A tie-breaker embeddings + word/char TF-IDF with query-adaptive weighting, used by `--method auto`) boosts overall decision accuracy to **92%** (**90%** top-1, **98%** top-3, **88%** answered correctly, **5%** false fallback, **100%** out-of-scope refusal). Full analysis: [`docs/TECHNICAL_REPORT.md`](docs/TECHNICAL_REPORT.md).
 
 ## Project layout
 

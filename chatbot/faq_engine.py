@@ -121,6 +121,7 @@ class FAQEngine:
         self.vectorizer = None
         self.tfidf_index = None
         self.emb_index = None
+        self.ans_emb_index = None
         if self.method in {"tfidf", "hybrid"}:
             # Index question text only: answers would pull unrelated questions together.
             self.vectorizer, self.tfidf_index = build_tfidf([preprocess(q) for q in self.questions])
@@ -130,6 +131,10 @@ class FAQEngine:
             # Include category context to disambiguate short/ambiguous queries
             enriched = [f"{cat}: {q}" for cat, q in zip(self.categories, self.questions)]
             self.emb_index = build_embeddings(enriched)
+            if self.method == "hybrid":
+                # Light Q+A index used only as a tie-breaker in hybrid fusion
+                qa_enriched = [f"{cat}: {q} {a}" for cat, q, a in zip(self.categories, self.questions, self.answers)]
+                self.ans_emb_index = build_embeddings(qa_enriched)
         self.index = self.emb_index if self.method == "embeddings" else self.tfidf_index
 
     def _coverage(self, text: str) -> float:
@@ -181,6 +186,9 @@ class FAQEngine:
                 # Dynamic query-adaptive weighting: favor semantic on paraphrases, lexical on exact/synonym matches
                 dynamic_alpha = min(0.88, max(0.45, self.hybrid_alpha + 0.30 * (max_emb - max_tfidf)))
                 scores = dynamic_alpha * emb_scores + (1.0 - dynamic_alpha) * tfidf_scores
+                if self.ans_emb_index is not None:
+                    ans_scores = get_all_scores(q_emb, self.ans_emb_index)
+                    scores = 0.88 * scores + 0.12 * ans_scores
             elif self.method == "embeddings":
                 scores = emb_scores
             else:
@@ -215,12 +223,15 @@ class FAQEngine:
             if best_score < SUGGEST_RATIO * threshold:
                 top_matches = []
 
+        confidence_level = "high" if (confident and best_score >= threshold + 0.15) else ("medium" if confident else "low")
+
         return {
             "answer": answer,
             "score": round(best_score, 4),
             "category": category,
             "matched_question": self.questions[best_idx] if ranked else None,
             "confident": confident,
+            "confidence_level": confidence_level,
             "ambiguous": ambiguous,
             "coverage": round(coverage, 2),
             "corrected_query": corrected,

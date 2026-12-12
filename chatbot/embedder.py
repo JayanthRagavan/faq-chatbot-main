@@ -43,4 +43,9 @@ def build_embeddings(questions: list[str]):
 
 def embed_query(question: str):
     """Embed one user question into the same vector space."""
-    return _model().encode([question], normalize_embeddings=True)
+    model = _model()
+    # BGE retrieval models perform best when queries carry the retrieval instruction prefix.
+    text = question
+    if getattr(model, "model_card_data", None) and "bge" in str(model.model_card_data.model_name or "").lower():
+        text = f"Represent this sentence for searching relevant passages: {question}"
+    return model.encode([text], normalize_embeddings=True)
