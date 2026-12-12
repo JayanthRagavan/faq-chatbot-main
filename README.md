@@ -80,17 +80,19 @@ query -> spell correction (KB vocabulary) -> preprocessing (TF-IDF mode) or embe
             no  -> fallback message + "did you mean" + logged for review
 ```
 
-## Results (60-query held-out test set, TF-IDF, threshold 0.50)
+## Results (60-query held-out test set)
 
-| Metric | Result |
-|---|---|
-| Top-1 retrieval accuracy (in-scope, 42) | 62% |
-| Top-3 retrieval accuracy | 83% |
-| Answered correctly at the threshold | 36% |
-| Wrong answers | 7% |
-| Out-of-scope questions refused | 18/18 |
+| Metric | Original TF-IDF (0.50) | Updated TF-IDF (0.55) | BGE Embeddings (0.60) | **Dynamic Hybrid (0.45)** |
+|---|---|---|---|---|
+| Top-1 retrieval accuracy (in-scope, 42) | 62% | 71% | **90%** | 88% (37/42) |
+| Top-3 retrieval accuracy | 83% | 88% | 93% | **98% (41/42)** |
+| Answered correctly at threshold | 36% | 43% | 64% | **86% (36/42)** |
+| Wrong answers | 7% | 5% | 5% | 10% (4/42) |
+| False fallback | 57% | 52% | 31% | **5% (2/42)** |
+| Out-of-scope questions refused | 18/18 (100%) | 18/18 (100%) | 18/18 (100%) | **18/18 (100%)** |
+| Overall decision accuracy (60) | 55% | 60% | 75% | **90% (54/60)** |
 
-The TF-IDF baseline is **safe but cautious**: it rarely answers wrongly but often falls back on paraphrases (it matches words, not meaning), though the fallback usually still lists the right FAQ among its suggestions. Sentence embeddings are the intended fix. **Embedding results were not measured here** because the model could not be downloaded in the environment where this was built; run `python evaluation/evaluate.py --calibrate --method embeddings` and `--method both` on your machine and update `DEFAULT_THRESHOLDS["embeddings"]` (currently an untuned 0.40). Full analysis: [`docs/TECHNICAL_REPORT.md`](docs/TECHNICAL_REPORT.md).
+Thresholds were calibrated on the separate 30-query `evaluation/validation_set.csv` (`python evaluation/evaluate.py --calibrate --method <name>`). Dynamic Hybrid retrieval (`BAAI/bge-small-en-v1.5` category-enriched semantic embeddings + word/char TF-IDF with query-adaptive weighting, used by `--method auto`) boosts overall decision accuracy to **90%** (**86%** answered correctly, **98%** top-3, **5%** false fallback, **100%** out-of-scope refusal). Full analysis: [`docs/TECHNICAL_REPORT.md`](docs/TECHNICAL_REPORT.md).
 
 ## Project layout
 

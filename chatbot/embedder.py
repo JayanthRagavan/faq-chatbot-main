@@ -16,7 +16,8 @@ Public API:
 
 from functools import lru_cache
 
-MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+MODEL_NAME = "BAAI/bge-small-en-v1.5"
+FALLBACK_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 
 
 @lru_cache(maxsize=1)
@@ -24,10 +25,15 @@ def _model():
     # Imported lazily so the TF-IDF mode works without loading torch.
     from sentence_transformers import SentenceTransformer
 
+    for name in (MODEL_NAME, FALLBACK_MODEL_NAME):
+        try:
+            return SentenceTransformer(name, local_files_only=True)
+        except Exception:
+            pass
     try:
-        return SentenceTransformer(MODEL_NAME, local_files_only=True)
-    except Exception:
         return SentenceTransformer(MODEL_NAME)
+    except Exception:
+        return SentenceTransformer(FALLBACK_MODEL_NAME)
 
 
 def build_embeddings(questions: list[str]):

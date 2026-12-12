@@ -32,7 +32,7 @@ from chatbot.vectorizer import build_tfidf, transform_query
 
 # Default confidence threshold per method (chosen on evaluation/validation_set.csv
 # with `python evaluation/evaluate.py --calibrate --method <name>`).
-DEFAULT_THRESHOLDS = {"tfidf": 0.50, "embeddings": 0.60, "hybrid": 0.55}
+DEFAULT_THRESHOLDS = {"tfidf": 0.55, "embeddings": 0.60, "hybrid": 0.45}
 
 # Weight of semantic embeddings vs TF-IDF in hybrid mode:
 # score = HYBRID_ALPHA * semantic_score + (1 - HYBRID_ALPHA) * tfidf_score
@@ -127,7 +127,9 @@ class FAQEngine:
         if self.method in {"embeddings", "hybrid"}:
             from chatbot.embedder import build_embeddings
 
-            self.emb_index = build_embeddings(self.questions)
+            # Include category context to disambiguate short/ambiguous queries
+            enriched = [f"{cat}: {q}" for cat, q in zip(self.categories, self.questions)]
+            self.emb_index = build_embeddings(enriched)
         self.index = self.emb_index if self.method == "embeddings" else self.tfidf_index
 
     def _coverage(self, text: str) -> float:
@@ -174,7 +176,11 @@ class FAQEngine:
                 emb_scores = get_all_scores(q_emb, self.emb_index)
 
             if self.method == "hybrid":
-                scores = self.hybrid_alpha * emb_scores + (1.0 - self.hybrid_alpha) * tfidf_scores
+                max_emb = float(emb_scores.max()) if len(emb_scores) else 0.0
+                max_tfidf = float(tfidf_scores.max()) if len(tfidf_scores) else 0.0
+                # Dynamic query-adaptive weighting: favor semantic on paraphrases, lexical on exact/synonym matches
+                dynamic_alpha = min(0.88, max(0.45, self.hybrid_alpha + 0.30 * (max_emb - max_tfidf)))
+                scores = dynamic_alpha * emb_scores + (1.0 - dynamic_alpha) * tfidf_scores
             elif self.method == "embeddings":
                 scores = emb_scores
             else:

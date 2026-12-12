@@ -19,42 +19,29 @@ Public API:
 """
 
 from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.pipeline import FeatureUnion
 
 
 def build_tfidf(preprocessed_questions: list[str]):
     """
-    Fit a TF-IDF vectorizer on *preprocessed_questions* and return both
-    the fitted vectorizer and the resulting document-term matrix.
-
-    Parameters
-    ----------
-    preprocessed_questions : list[str]
-        Each element is an already-preprocessed FAQ question string.
-
-    Returns
-    -------
-    vectorizer : TfidfVectorizer  (fitted)
-    tfidf_matrix : sparse matrix of shape (n_questions, n_features)
+    Fit a hybrid word + character TF-IDF vectorizer on *preprocessed_questions*
+    and return both the fitted vectorizer and the resulting document-term matrix.
     """
-    # Word uni+bi-grams; sublinear tf damps repeated words.
-    vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)
+    vectorizer = FeatureUnion(
+        [
+            ("word", TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)),
+            ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True)),
+        ],
+        transformer_weights={"word": 0.75, "char": 0.25},
+    )
     tfidf_matrix = vectorizer.fit_transform(preprocessed_questions)
     return vectorizer, tfidf_matrix
 
 
-def transform_query(vectorizer: TfidfVectorizer, query: str):
+def transform_query(vectorizer, query: str):
     """
     Transform a single preprocessed *query* string into the same
     TF-IDF vector space as the FAQ matrix.
-
-    Parameters
-    ----------
-    vectorizer : TfidfVectorizer  — the already-fitted vectorizer
-    query      : str              — preprocessed user question
-
-    Returns
-    -------
-    sparse matrix of shape (1, n_features)
     """
     return vectorizer.transform([query])
 

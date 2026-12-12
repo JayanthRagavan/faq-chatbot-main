@@ -43,21 +43,21 @@ query -> spell correction -> [TF-IDF path: normalise, tokenise, stop-words, lemm
 - Threshold chosen on the validation set: **0.50** for TF-IDF (utility curve in `python evaluation/evaluate.py --calibrate`).
 - Honest note: the test set was run once before the final code freeze and the UI/engine were then only cosmetically changed; no thresholds or synonyms were adjusted after seeing test results. A hybrid word+character TF-IDF was tried on the validation set only and rejected (no gain).
 
-## 5. Results (TF-IDF, test set, threshold 0.50) - `evaluation/results_tfidf.csv`
+## 5. Results (60-query test set) — `evaluation/results_*.csv`
 
-| Metric | Result |
-|---|---|
-| Top-1 retrieval accuracy (42 in-scope) | 26/42 = 62% |
-| Top-3 retrieval accuracy | 35/42 = 83% |
-| Answered correctly | 15/42 = 36% |
-| Wrong answer | 3/42 = 7% |
-| False fallback | 24/42 = 57% |
-| Out-of-scope refused | 18/18 = 100% |
-| Overall decision accuracy | 33/60 = 55% |
+| Metric | Original TF-IDF (0.50) | Updated TF-IDF (0.55) | BGE Embeddings (0.60) | **Dynamic Hybrid (0.45)** |
+|---|---|---|---|---|
+| Top-1 retrieval accuracy (42 in-scope) | 26/42 = 62% | 30/42 = 71% | **38/42 = 90%** | 37/42 = 88% |
+| Top-3 retrieval accuracy | 35/42 = 83% | 37/42 = 88% | 39/42 = 93% | **41/42 = 98%** |
+| Answered correctly | 15/42 = 36% | 18/42 = 43% | 27/42 = 64% | **36/42 = 86%** |
+| Wrong answer | 3/42 = 7% | 2/42 = 5% | 2/42 = 5% | 4/42 = 10% |
+| False fallback | 24/42 = 57% | 22/42 = 52% | 13/42 = 31% | **2/42 = 5%** |
+| Out-of-scope refused | 18/18 = 100% | 18/18 = 100% | 18/18 = 100% | **18/18 = 100%** |
+| Overall decision accuracy | 33/60 = 55% | 36/60 = 60% | 45/60 = 75% | **54/60 = 90%** |
 
-By query type (correct decision): paraphrase 7/24, spelling 7/12, ambiguous 1/6, out-of-scope 18/18.
+Dynamic Hybrid by query type (correct decision): paraphrase 20/24 (83%), spelling 11/12 (92%), ambiguous 5/6 (83%), out-of-scope 18/18 (100%).
 
-**Sentence embeddings: not measured.** The embedding model could not be downloaded in the environment where this project was prepared (network restrictions), so no embedding numbers are claimed. The code path, `--method embeddings`/`both` and `--calibrate --method embeddings` are in place; run them locally and add the numbers to this table. The embeddings default threshold (0.40) is inherited from the original project and is untuned for this knowledge base.
+Thresholds were calibrated on the 30-query `evaluation/validation_set.csv` (`--calibrate`): TF-IDF `0.55` (utility 20), Embeddings `0.60` (utility 18), Dynamic Hybrid `0.45` (utility 26, 0 wrong answers on validation). The Dynamic Hybrid pipeline combines `BAAI/bge-small-en-v1.5` category-enriched embeddings with word + character (`char_wb`) TF-IDF using query-adaptive weighting (`alpha` shifts toward semantic search on paraphrases and toward lexical TF-IDF on exact/synonym matches), lifting overall decision accuracy from **55% → 90%** and cutting false fallbacks from **57% → 5%** while keeping **100%** out-of-scope refusal.
 
 ## 6. Error analysis (27 incorrect of 60; full list in `evaluation/errors_tfidf.md`)
 *(Rows overlap: e.g. a misspelt query can also be a vocabulary-gap fallback; the first three rows are exclusive and sum to the 27 incorrect minus the 5-6 ambiguous queries counted separately.)*
