@@ -54,41 +54,59 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ------------------------------------------------------------------ theme CSS (Yellow & White)
+# ------------------------------------------------------------------ theme CSS (Light Blue, Yellow & White)
 st.markdown(
     """
 <style>
 /* App background & global readable dark typography */
 .stApp {
-    background-color: #fffdf7;
-    color: #1c1917;
+    background: linear-gradient(180deg, #f8fbff 0%, #ffffff 55%, #fffef7 100%);
+    color: #0f172a;
 }
-.stApp p, .stApp span, .stApp label, .stApp div, .stApp li {
-    color: #1c1917;
+.stApp p, .stApp span, .stApp label, .stApp div, .stApp li,
+.stApp h1, .stApp h2, .stApp h3, .stApp h4 {
+    color: #0f172a;
 }
 
-/* Main-area buttons */
+/* Main-area buttons: crisp white + light-blue border, soft yellow on hover */
 .stApp .stButton > button,
 .stApp .stDownloadButton > button {
     background-color: #ffffff;
-    color: #1c1917;
-    border: 1.5px solid #eab308;
+    color: #0f172a !important;
+    border: 1.5px solid #7dd3fc;
     border-radius: 10px;
     font-weight: 500;
+    box-shadow: 0 1px 3px rgba(14, 165, 233, 0.08);
     transition: all 0.15s ease;
 }
 .stApp .stButton > button:hover,
 .stApp .stDownloadButton > button:hover {
     background-color: #fef08a;
-    border-color: #ca8a04;
-    color: #1c1917;
+    border-color: #eab308;
+    color: #0f172a !important;
 }
 
-/* Sidebar styling: soft warm yellow with high-contrast dark text */
+/* Metric cards & info boxes */
+div[data-testid="stMetric"] {
+    background-color: #ffffff;
+    border: 1.5px solid #bae6fd;
+    border-left: 4px solid #facc15;
+    border-radius: 12px;
+    padding: 12px 14px;
+    box-shadow: 0 2px 6px rgba(14, 165, 233, 0.06);
+}
+div[data-testid="stAlert"] {
+    background-color: #f0f9ff !important;
+    border: 1px solid #bae6fd !important;
+    color: #0f172a !important;
+    border-radius: 10px;
+}
+
+/* Sidebar styling: soft light-blue with warm yellow accent & dark readable text */
 section[data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #fef9c3 0%, #fef08a 100%);
-    border-right: 2px solid #fde047;
-    color: #1c1917;
+    background: linear-gradient(180deg, #e0f2fe 0%, #eff6ff 60%, #fef9c3 100%);
+    border-right: 2px solid #93c5fd;
+    color: #0f172a;
 }
 section[data-testid="stSidebar"] p,
 section[data-testid="stSidebar"] span,
@@ -97,58 +115,59 @@ section[data-testid="stSidebar"] h1,
 section[data-testid="stSidebar"] h2,
 section[data-testid="stSidebar"] h3,
 section[data-testid="stSidebar"] div {
-    color: #1c1917 !important;
+    color: #0f172a !important;
 }
 section[data-testid="stSidebar"] .stTextInput input,
 section[data-testid="stSidebar"] .stTextArea textarea,
 section[data-testid="stSidebar"] .stSelectbox div[data-baseweb="select"] > div {
     background-color: #ffffff !important;
-    color: #1c1917 !important;
-    border: 1px solid #eab308 !important;
+    color: #0f172a !important;
+    border: 1.5px solid #93c5fd !important;
     border-radius: 8px;
 }
 section[data-testid="stSidebar"] button {
     background-color: #ffffff !important;
-    border: 1.5px solid #eab308 !important;
-    color: #1c1917 !important;
+    border: 1.5px solid #7dd3fc !important;
+    color: #0f172a !important;
     border-radius: 8px;
     font-weight: 600;
     transition: all 0.15s ease;
 }
 section[data-testid="stSidebar"] button:hover {
-    background-color: #facc15 !important;
-    border-color: #ca8a04 !important;
-    color: #1c1917 !important;
+    background-color: #fef08a !important;
+    border-color: #eab308 !important;
+    color: #0f172a !important;
 }
 
-/* Branded hero header: rich yellow-gold with crisp dark text */
+/* Branded hero header: light blue & soft yellow with crisp dark navy text */
 .hero-banner {
-    background: linear-gradient(135deg, #fde047 0%, #facc15 55%, #f59e0b 100%);
-    color: #1c1917;
+    background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 55%, #fef08a 100%);
+    color: #0f172a;
     padding: 20px 24px;
     border-radius: 16px;
     margin-bottom: 18px;
-    box-shadow: 0 8px 20px rgba(234, 179, 8, 0.22);
-    border: 1.5px solid #eab308;
+    box-shadow: 0 8px 20px rgba(14, 165, 233, 0.12);
+    border: 1.5px solid #7dd3fc;
+    border-bottom: 4px solid #eab308;
 }
 .hero-title {
     font-size: 1.55rem;
     font-weight: 800;
     margin: 0;
-    color: #1c1917 !important;
+    color: #0c4a6e !important;
     letter-spacing: -0.01em;
 }
 .hero-sub {
     font-size: 0.93rem;
-    color: #422006 !important;
+    color: #1e293b !important;
     margin: 4px 0 10px 0;
     font-weight: 500;
 }
 .hero-pill {
     display: inline-block;
-    background: rgba(255, 255, 255, 0.88);
-    border: 1px solid #ca8a04;
-    color: #1c1917 !important;
+    background: #ffffff;
+    border: 1px solid #7dd3fc;
+    color: #0f172a !important;
     border-radius: 999px;
     padding: 3px 11px;
     font-size: 0.78rem;
@@ -159,22 +178,22 @@ section[data-testid="stSidebar"] button:hover {
 /* Profile card in sidebar */
 .profile-card {
     background: #ffffff;
-    border: 1.5px solid #eab308;
+    border: 1.5px solid #7dd3fc;
     border-radius: 12px;
     padding: 12px 14px;
     margin-bottom: 12px;
     display: flex;
     align-items: center;
     gap: 12px;
-    box-shadow: 0 2px 6px rgba(202, 138, 4, 0.12);
+    box-shadow: 0 2px 6px rgba(14, 165, 233, 0.10);
 }
 .avatar-circle {
     width: 40px;
     height: 40px;
     border-radius: 50%;
-    background: #facc15;
-    border: 1.5px solid #ca8a04;
-    color: #1c1917 !important;
+    background: #fde047;
+    border: 1.5px solid #eab308;
+    color: #0f172a !important;
     font-weight: 800;
     font-size: 1rem;
     display: flex;
@@ -185,13 +204,13 @@ section[data-testid="stSidebar"] button:hover {
 .profile-name {
     font-weight: 700;
     font-size: 0.95rem;
-    color: #1c1917 !important;
+    color: #0f172a !important;
     line-height: 1.2;
 }
 .profile-role {
     font-size: 0.78rem;
     font-weight: 600;
-    color: #92400e !important;
+    color: #0369a1 !important;
     margin-top: 2px;
 }
 
@@ -210,20 +229,20 @@ section[data-testid="stSidebar"] button:hover {
 }
 .badge.ok { background: #15803d; border-color: #166534; color: #ffffff !important; }
 .badge.warn { background: #b45309; border-color: #92400e; color: #ffffff !important; }
-.badge.muted { background: #f8fafc; border-color: #cbd5e1; color: #334155 !important; }
+.badge.muted { background: #e0f2fe; border-color: #7dd3fc; color: #0c4a6e !important; }
 .meta-line {
     font-size: 0.84rem;
-    color: #57534e !important;
+    color: #334155 !important;
     margin-top: 6px;
 }
 
 /* Chat message cards */
 div[data-testid="stChatMessage"] {
     background-color: #ffffff;
-    border: 1.5px solid #fde68a;
+    border: 1.5px solid #bae6fd;
     border-radius: 14px;
     padding: 12px 16px;
-    box-shadow: 0 2px 8px rgba(234, 179, 8, 0.08);
+    box-shadow: 0 2px 8px rgba(14, 165, 233, 0.07);
 }
 </style>
 """,
