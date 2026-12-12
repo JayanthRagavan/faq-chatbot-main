@@ -252,7 +252,12 @@ div[data-testid="stChatMessage"] {
 
 @st.cache_resource(show_spinner="Loading the knowledge base and semantic model...")
 def load_engine(method: str) -> FAQEngine:
-    return FAQEngine(method=method)
+    try:
+        return FAQEngine(method=method)
+    except Exception as exc:
+        engine = FAQEngine(method="tfidf")
+        engine.fallback_reason = f"Requested '{method}' mode unavailable ({type(exc).__name__}); using TF-IDF instead."
+        return engine
 
 
 def init_state() -> None:

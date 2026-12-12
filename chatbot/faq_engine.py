@@ -143,10 +143,13 @@ class FAQEngine:
         return sum(t in self.kb_vocab for t in tokens) / len(tokens) if tokens else 0.0
 
     def _ensure_log_file(self) -> None:
-        os.makedirs(os.path.dirname(UNKNOWN_LOG), exist_ok=True)
-        if not os.path.exists(UNKNOWN_LOG) or os.path.getsize(UNKNOWN_LOG) == 0:
-            with open(UNKNOWN_LOG, "w", newline="", encoding="utf-8") as f:
-                csv.writer(f).writerow(["timestamp", "question", "best_score"])
+        try:
+            os.makedirs(os.path.dirname(UNKNOWN_LOG), exist_ok=True)
+            if not os.path.exists(UNKNOWN_LOG) or os.path.getsize(UNKNOWN_LOG) == 0:
+                with open(UNKNOWN_LOG, "w", newline="", encoding="utf-8") as f:
+                    csv.writer(f).writerow(["timestamp", "question", "best_score"])
+        except OSError:
+            pass
 
     @property
     def categories_list(self) -> list[str]:
@@ -245,5 +248,8 @@ class FAQEngine:
     # -- logging ------------------------------------------------------------
 
     def _log_unknown(self, question: str, score: float) -> None:
-        with open(UNKNOWN_LOG, "a", newline="", encoding="utf-8") as f:
-            csv.writer(f).writerow([datetime.now().strftime("%Y-%m-%d %H:%M:%S"), question, round(score, 4)])
+        try:
+            with open(UNKNOWN_LOG, "a", newline="", encoding="utf-8") as f:
+                csv.writer(f).writerow([datetime.now().strftime("%Y-%m-%d %H:%M:%S"), question, round(score, 4)])
+        except OSError:
+            pass

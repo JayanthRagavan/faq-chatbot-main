@@ -38,7 +38,7 @@ def _model():
 
 def build_embeddings(questions: list[str]):
     """Embed every FAQ question once at startup (vectors are L2-normalised)."""
-    return _model().encode(questions, normalize_embeddings=True)
+    return _model().encode(questions, normalize_embeddings=True, show_progress_bar=False)
 
 
 def embed_query(question: str):
@@ -48,4 +48,4 @@ def embed_query(question: str):
     text = question
     if getattr(model, "model_card_data", None) and "bge" in str(model.model_card_data.model_name or "").lower():
         text = f"Represent this sentence for searching relevant passages: {question}"
-    return model.encode([text], normalize_embeddings=True)
+    return model.encode([text], normalize_embeddings=True, show_progress_bar=False)

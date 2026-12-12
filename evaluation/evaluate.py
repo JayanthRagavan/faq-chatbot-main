@@ -36,8 +36,6 @@ import chatbot.faq_engine as faq_engine  # noqa: E402
 from chatbot.faq_engine import FAQEngine  # noqa: E402
 
 HERE = os.path.join(ROOT, "evaluation")
-# Keep evaluation queries out of the real unknown-questions log.
-faq_engine.UNKNOWN_LOG = os.path.join(HERE, ".eval_unknown.csv")
 
 
 def load(name):
@@ -158,6 +156,8 @@ def report(methods):
 
 
 if __name__ == "__main__":
+    # Keep CLI evaluation queries out of the real unknown-questions log.
+    faq_engine.UNKNOWN_LOG = os.path.join(HERE, ".eval_unknown.csv")
     ap = argparse.ArgumentParser()
     ap.add_argument("--method", default="tfidf", choices=["tfidf", "embeddings", "hybrid", "both", "all"])
     ap.add_argument("--calibrate", action="store_true", help="choose the threshold on the validation set")
