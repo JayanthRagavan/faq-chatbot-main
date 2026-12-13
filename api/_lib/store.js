@@ -21,8 +21,181 @@ const CATEGORY_PREFIX = {
 };
 
 const unknownLogMemory = [];
+const STOP_WORDS = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for", "from",
+  "how", "i", "in", "is", "it", "me", "my", "of", "on", "or", "the", "there", "this",
+  "to", "was", "what", "when", "where", "which", "who", "will", "with", "you", "your",
+]);
+
+const SYNONYMS = {
+  tuition: "fee",
+  fees: "fee",
+  course: "program",
+  courses: "program",
+  programme: "program",
+  programmes: "program",
+  degree: "program",
+  degrees: "program",
+  college: "university",
+  uni: "university",
+  dorm: "housing",
+  dormitory: "housing",
+  hostel: "housing",
+  accommodation: "housing",
+  bursary: "scholarship",
+  bursaries: "scholarship",
+  grant: "scholarship",
+  stipend: "scholarship",
+  exam: "examination",
+  exams: "examination",
+  test: "examination",
+  marks: "result",
+  grade: "result",
+  grades: "result",
+  job: "placement",
+  jobs: "placement",
+  recruit: "placement",
+  recruiters: "placement",
+  recruiter: "placement",
+  firms: "company",
+  firm: "company",
+  companies: "company",
+  canteen: "cafeteria",
+  mess: "cafeteria",
+  food: "cafeteria",
+  internet: "wifi",
+  "wi-fi": "wifi",
+  gim: "gym",
+  gymnasium: "gym",
+  workout: "gym",
+  doctor: "medical",
+  clinic: "medical",
+  recheck: "revaluation",
+  rechecking: "revaluation",
+};
+
 let cachedHost = null;
 let cachedDimension = 1024;
+let cachedLexical = null;
+
+function editDistance(a, b) {
+  const m = a.length;
+  const n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[m][n];
+}
+
+export function preprocessTokens(text) {
+  const cleaned = String(text || "")
+    .toLowerCase()
+    .replace(/\bwi-fi\b/g, "wifi")
+    .replace(/[^a-z\s]/g, " ");
+  return cleaned
+    .split(/\s+/)
+    .filter((t) => t && !STOP_WORDS.has(t))
+    .map((t) => SYNONYMS[t] || t);
+}
+
+function getLexicalIndex() {
+  if (cachedLexical) return cachedLexical;
+  const faqs = loadLocalCsvFaqs(true);
+  const df = new Map();
+  const vocab = new Set();
+  const docTokens = faqs.map((f) => {
+    const toks = preprocessTokens(`${f.category} ${f.question}`);
+    for (const t of new Set(toks)) {
+      df.set(t, (df.get(t) || 0) + 1);
+      vocab.add(t);
+    }
+    return toks;
+  });
+  const N = faqs.length || 1;
+  const idf = new Map();
+  for (const [term, count] of df.entries()) {
+    idf.set(term, Math.log((N + 1) / (count + 1)) + 1);
+  }
+  const docVecs = docTokens.map((toks) => {
+    const tf = new Map();
+    for (const t of toks) tf.set(t, (tf.get(t) || 0) + 1);
+    const vec = new Map();
+    let normSq = 0;
+    for (const [t, c] of tf.entries()) {
+      const w = (1 + Math.log(c)) * (idf.get(t) || 1);
+      vec.set(t, w);
+      normSq += w * w;
+    }
+    return { vec, norm: Math.sqrt(normSq) || 1 };
+  });
+  cachedLexical = { faqs, idf, docVecs, vocab: [...vocab] };
+  return cachedLexical;
+}
+
+export function correctQuerySpelling(query) {
+  const { vocab } = getLexicalIndex();
+  const corrections = {};
+  const corrected = String(query || "").replace(/[A-Za-z]+/g, (orig) => {
+    const low = orig.toLowerCase();
+    if (low.length < 3 || STOP_WORDS.has(low) || SYNONYMS[low] || vocab.includes(low)) {
+      return orig;
+    }
+    const maxDist = low.length <= 4 ? 1 : 2;
+    let bestWord = null;
+    let bestDist = maxDist + 1;
+    for (const cand of vocab) {
+      if (cand[0] !== low[0] || Math.abs(cand.length - low.length) > maxDist) continue;
+      const d = editDistance(low, cand);
+      if (d < bestDist) {
+        bestDist = d;
+        bestWord = cand;
+      }
+    }
+    if (bestWord && bestDist <= maxDist) {
+      corrections[orig] = bestWord;
+      return bestWord;
+    }
+    return orig;
+  });
+  return { corrected, corrections };
+}
+
+export function scoreTfidfCosine(query) {
+  const { faqs, idf, docVecs } = getLexicalIndex();
+  const toks = preprocessTokens(query);
+  if (!toks.length) return new Map();
+  const tf = new Map();
+  for (const t of toks) tf.set(t, (tf.get(t) || 0) + 1);
+  const qVec = new Map();
+  let qNormSq = 0;
+  for (const [t, c] of tf.entries()) {
+    const w = (1 + Math.log(c)) * (idf.get(t) || 0);
+    if (w > 0) {
+      qVec.set(t, w);
+      qNormSq += w * w;
+    }
+  }
+  const qNorm = Math.sqrt(qNormSq);
+  const scores = new Map();
+  if (!qNorm) return scores;
+  for (let i = 0; i < faqs.length; i++) {
+    let dot = 0;
+    for (const [t, qw] of qVec.entries()) {
+      const dw = docVecs[i].vec.get(t);
+      if (dw) dot += qw * dw;
+    }
+    if (dot > 0) {
+      scores.set(faqs[i].id, dot / (qNorm * docVecs[i].norm));
+    }
+  }
+  return scores;
+}
 
 export function getConfig(overrides = {}) {
   const pineconeApiKey = (overrides.pinecone_api_key || process.env.PINECONE_API_KEY || "").trim();
