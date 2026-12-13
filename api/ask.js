@@ -1,7 +1,10 @@
 import {
   buildFallbackResponse,
+  ensurePineconeSeeded,
   generateGeminiRag,
   getConfig,
+  handleGreeting,
+  isGreeting,
   logUnknownQuestion,
   queryPinecone,
   shortenAnswer,
@@ -13,16 +16,26 @@ export default async function handler(req, res) {
   const question = (body.question || "").trim();
   if (!question) return res.status(400).json({ error: "Question is required." });
 
-  const threshold = body.threshold != null ? Number(body.threshold) : 0.45;
+  const threshold = body.threshold != null ? Number(body.threshold) : 0.28;
   const topK = Number(body.top_k || 4);
   const { pineconeApiKey, pineconeIndex, geminiApiKey } = getConfig(body);
+
+  if (isGreeting(question)) {
+    const greetingRes = await handleGreeting(question, geminiApiKey);
+    return res.status(200).json(greetingRes);
+  }
 
   if (!pineconeApiKey) {
     return res.status(400).json({ error: "PINECONE_API_KEY is not configured in Vercel Environment Variables." });
   }
 
   try {
-    const matches = await queryPinecone(question, pineconeApiKey, pineconeIndex, topK);
+    let matches = await queryPinecone(question, pineconeApiKey, pineconeIndex, topK);
+    if (matches.length === 0) {
+      await ensurePineconeSeeded(pineconeApiKey, pineconeIndex);
+      matches = await queryPinecone(question, pineconeApiKey, pineconeIndex, topK);
+    }
+
     const best = matches[0];
     const bestScore = best?.score ?? 0;
     const confident = Boolean(best) && bestScore >= threshold && bestScore > 0;

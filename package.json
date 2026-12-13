@@ -1,5 +1,8 @@
 {
   "name": "college-faq-chatbot-vercel",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "pdf-parse": "^2.4.5"
+  }
 }

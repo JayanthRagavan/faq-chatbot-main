@@ -264,6 +264,149 @@ export function shortenAnswer(text, maxSentences = 2, maxChars = 260) {
   return out;
 }
 
+export async function ensurePineconeSeeded(apiKey, indexName) {
+  const { host } = await ensurePineconeIndex(apiKey, indexName);
+  const statsRes = await fetch(`https://${host}/describe_index_stats`, {
+    method: "POST",
+    headers: { "Api-Key": apiKey, "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  if (statsRes.ok) {
+    const stats = await statsRes.json();
+    const nsCount = stats.namespaces?.[NAMESPACE]?.vectorCount ?? stats.totalVectorCount ?? 0;
+    if (nsCount > 0) return { seeded: false, count: nsCount };
+  }
+  const faqs = loadLocalCsvFaqs(true);
+  const count = await upsertFaqsToPinecone(faqs, apiKey, indexName);
+  return { seeded: true, count };
+}
+
+export function chunkText(text, chunkSize = 700, overlap = 100) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  const chunks = [];
+  let start = 0;
+  while (start < clean.length) {
+    const end = Math.min(start + chunkSize, clean.length);
+    chunks.push(clean.slice(start, end).trim());
+    if (end >= clean.length) break;
+    start = Math.max(end - overlap, start + 1);
+  }
+  return chunks.filter(Boolean);
+}
+
+export async function upsertPdfToPinecone(filename, buffer, apiKey, indexName) {
+  const { default: pdfParse } = await import("pdf-parse/lib/pdf-parse.js");
+  const parsed = await pdfParse(buffer);
+  const chunks = chunkText(parsed.text || "", 700, 100);
+  if (!chunks.length) {
+    throw new Error("No readable text found in this PDF.");
+  }
+  const safeName = String(filename || "document.pdf").replace(/[^a-zA-Z0-9._-]/g, "_");
+  const faqs = chunks.map((chunk, idx) => ({
+    id: `doc-${safeName}-${Date.now()}-${idx + 1}`,
+    category: "Uploaded Document",
+    question: `Document "${filename}" (part ${idx + 1}/${chunks.length})`,
+    answer: chunk,
+  }));
+  const count = await upsertFaqsToPinecone(faqs, apiKey, indexName);
+  return { filename, chunks: count };
+}
+
+export function isGreeting(text) {
+  const clean = String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, "")
+    .trim();
+  return new Set([
+    "hi",
+    "hello",
+    "hey",
+    "hii",
+    "helo",
+    "good morning",
+    "good afternoon",
+    "good evening",
+    "thanks",
+    "thank you",
+    "bye",
+    "goodbye",
+    "help",
+    "who are you",
+  ]).has(clean);
+}
+
+export async function callGeminiPrompt(prompt, apiKey) {
+  if (!apiKey) return null;
+  // 1. Try Gemini Interactions API (as used with gemini-4-hydrogen)
+  for (const model of [GEMINI_MODEL, "gemini-2.5-flash"]) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model, input: prompt }),
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const text =
+          data.output_text ||
+          data.outputs?.find((o) => o.text)?.text ||
+          data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text && text.trim()) return text.trim();
+      }
+    } catch {
+      // try next endpoint
+    }
+  }
+  // 2. Try standard generateContent API
+  for (const model of [GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+          }),
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (text) return text;
+      }
+    } catch {
+      // try next model
+    }
+  }
+  return null;
+}
+
+export async function handleGreeting(question, apiKey) {
+  const prompt =
+    "You are a friendly College Helpdesk Assistant. Reply in 1 short, warm sentence to this greeting and invite the student to ask about college services or an uploaded PDF.\n" +
+    `Student: ${question}\nReply:`;
+  const reply = await callGeminiPrompt(prompt, apiKey);
+  return {
+    answer:
+      reply ||
+      "Hello! I am your College Helpdesk Assistant. Ask me about admissions, academics, placements, scholarships, exams, campus facilities, or upload a PDF to ask questions from it.",
+    score: 1.0,
+    category: "General",
+    matched_question: null,
+    confident: true,
+    ambiguous: false,
+    corrections: {},
+    method: "pinecone",
+    rag_used: Boolean(reply),
+    top_matches: [],
+  };
+}
+
 export async function generateGeminiRag(question, retrievedFaqs, apiKey) {
   if (!apiKey || !retrievedFaqs.length) return null;
   const context = retrievedFaqs
@@ -272,29 +415,12 @@ export async function generateGeminiRag(question, retrievedFaqs, apiKey) {
 
   const prompt =
     "You are an intelligent College Helpdesk Assistant. " +
-    "Reply in 1 to 2 short, crisp, direct sentences using ONLY the retrieved college FAQ context below. " +
+    "Reply in 1 to 2 short, crisp, direct sentences using ONLY the retrieved context below. " +
     "Do not add filler, greetings, or unverified facts.\n\n" +
-    `Retrieved FAQ Context:\n${context}\n\n` +
+    `Retrieved Context:\n${context}\n\n` +
     `Student Question: ${question}\n\nShort Answer:`;
 
-  for (const model of [GEMINI_MODEL, "gemini-2.5-flash"]) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-        }),
-      }
-    );
-    if (res.ok) {
-      const data = await res.json();
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-      if (text) return text;
-    }
-  }
-  return null;
+  return callGeminiPrompt(prompt, apiKey);
 }
 
 export function nextFaqId(faqs, category) {

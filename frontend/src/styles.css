@@ -415,6 +415,12 @@ input[type="range"] {
   padding: 0 22px;
 }
 
+.chat-input-form .attach-btn {
+  padding: 0 14px;
+  font-size: 1.1rem;
+  flex-shrink: 0;
+}
+
 /* Evaluation Dashboard */
 .metrics-grid {
   display: grid;

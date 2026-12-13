@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 const apiUrl = (path) => `${API_BASE}${path}`;
@@ -37,6 +37,8 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [loadingAsk, setLoadingAsk] = useState(false);
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const fileInputRef = useRef(null);
 
   const [threshold, setThreshold] = useState(0.45);
   const [panelRetrieval, setPanelRetrieval] = useState(false);
@@ -136,12 +138,125 @@ export default function App() {
       const res = await fetch(apiUrl("/api/ask"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: q, threshold, top_k: 4 }),
+        body: JSON.stringify({
+          question: q,
+          threshold,
+          top_k: 4,
+          ...(pcKey ? { pinecone_api_key: pcKey } : {}),
+          ...(pcIndex ? { pinecone_index: pcIndex } : {}),
+          ...(geminiKey ? { gemini_api_key: geminiKey } : {}),
+        }),
       });
       const result = await res.json();
-      setMessages((prev) => [...prev, { role: "bot", result, timestamp: now }]);
+      if (!res.ok) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: "bot",
+            result: {
+              answer: `Error: ${result.error || "Request failed."}`,
+              score: 0,
+              category: null,
+              confident: false,
+              top_matches: [],
+              corrections: {},
+            },
+            timestamp: now,
+          },
+        ]);
+      } else {
+        setMessages((prev) => [...prev, { role: "bot", result, timestamp: now }]);
+      }
     } finally {
       setLoadingAsk(false);
+    }
+  }
+
+  async function handlePdfUpload(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "bot",
+          result: {
+            answer: "Please select a valid PDF (.pdf) file.",
+            score: 0,
+            category: null,
+            confident: false,
+            top_matches: [],
+            corrections: {},
+          },
+          timestamp: new Date().toISOString().slice(0, 19).replace("T", " "),
+        },
+      ]);
+      return;
+    }
+
+    setUploadingPdf(true);
+    const now = new Date().toISOString().slice(0, 19).replace("T", " ");
+    try {
+      const dataBase64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Failed to read PDF file."));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch(apiUrl("/api/upload-pdf"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: file.name,
+          dataBase64,
+          ...(pcKey ? { pinecone_api_key: pcKey } : {}),
+          ...(pcIndex ? { pinecone_index: pcIndex } : {}),
+        }),
+      });
+      const data = await res.json();
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "bot",
+          result: res.ok
+            ? {
+                answer: `📄 Uploaded "${data.filename}" (${data.chunks} chunks indexed in Pinecone). You can now ask questions from this document!`,
+                score: 1.0,
+                category: "Uploaded Document",
+                confident: true,
+                top_matches: [],
+                corrections: {},
+              }
+            : {
+                answer: `PDF upload failed: ${data.error || "Unknown error"}`,
+                score: 0,
+                category: null,
+                confident: false,
+                top_matches: [],
+                corrections: {},
+              },
+          timestamp: now,
+        },
+      ]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "bot",
+          result: {
+            answer: `PDF upload failed: ${err.message}`,
+            score: 0,
+            category: null,
+            confident: false,
+            top_matches: [],
+            corrections: {},
+          },
+          timestamp: now,
+        },
+      ]);
+    } finally {
+      setUploadingPdf(false);
     }
   }
 
@@ -869,13 +984,29 @@ export default function App() {
             }}
           >
             <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,application/pdf"
+              style={{ display: "none" }}
+              onChange={handlePdfUpload}
+            />
+            <button
+              className="btn attach-btn"
+              type="button"
+              title="Attach a PDF document"
+              disabled={uploadingPdf || loadingAsk}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploadingPdf ? "⏳" : "📎"}
+            </button>
+            <input
               type="text"
-              placeholder="Ask a college-related question..."
+              placeholder="Ask a college question or attach a PDF (📎)..."
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
-            <button className="btn btn-primary" type="submit" disabled={loadingAsk}>
-              {loadingAsk ? "Thinking..." : "Send"}
+            <button className="btn btn-primary" type="submit" disabled={loadingAsk || uploadingPdf}>
+              {loadingAsk ? "Thinking..." : uploadingPdf ? "Uploading..." : "Send"}
             </button>
           </form>
         </div>

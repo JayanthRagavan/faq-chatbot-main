@@ -7,8 +7,8 @@ export default async function handler(req, res) {
   return res.status(200).json({
     method: "pinecone",
     requested_method: "pinecone",
-    threshold: 0.45,
-    default_thresholds: { pinecone: 0.45, auto: 0.45 },
+    threshold: 0.28,
+    default_thresholds: { pinecone: 0.28, auto: 0.28 },
     faq_count: faqs.length,
     categories,
     include_smu: true,
