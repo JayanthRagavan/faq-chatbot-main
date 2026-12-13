@@ -12,6 +12,12 @@ env/
 # Environment variables / secrets
 .env
 .env.*
+!.env.example
+!frontend/.env.example
+
+# Frontend build / dependencies
+frontend/node_modules/
+frontend/dist/
 
 # Streamlit local secrets
 .streamlit/secrets.toml

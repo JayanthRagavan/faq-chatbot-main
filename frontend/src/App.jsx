@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from "react";
 
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
+const apiUrl = (path) => `${API_BASE}${path}`;
+
 const CATEGORIES = [
   "Admissions",
   "Academics",
@@ -66,7 +69,7 @@ export default function App() {
   const isAdmin = profile?.role === "Staff / Admin";
 
   async function fetchStatus() {
-    const res = await fetch("/api/status");
+    const res = await fetch(apiUrl("/api/status"));
     const data = await res.json();
     setStatus(data);
     setThreshold(data.default_thresholds?.[data.method] ?? data.threshold ?? 0.45);
@@ -75,7 +78,7 @@ export default function App() {
   }
 
   async function fetchFaqs() {
-    const res = await fetch("/api/faqs");
+    const res = await fetch(apiUrl("/api/faqs"));
     const data = await res.json();
     const list = data.faqs || [];
     setFaqs(list);
@@ -89,7 +92,7 @@ export default function App() {
   }
 
   async function fetchUnknown() {
-    const res = await fetch("/api/unknown");
+    const res = await fetch(apiUrl("/api/unknown"));
     const data = await res.json();
     setUnknownRows(data.rows || []);
   }
@@ -107,7 +110,7 @@ export default function App() {
   }, [isAdmin, panelUnknown]);
 
   async function updateSettings(patch) {
-    const res = await fetch("/api/settings", {
+    const res = await fetch(apiUrl("/api/settings"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
@@ -127,7 +130,7 @@ export default function App() {
     setInput("");
     setLoadingAsk(true);
     try {
-      const res = await fetch("/api/ask", {
+      const res = await fetch(apiUrl("/api/ask"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: q, threshold, top_k: 4 }),
@@ -197,7 +200,7 @@ export default function App() {
   async function handleAddFaq(e) {
     e.preventDefault();
     setManageFeedback({ type: "", text: "" });
-    const res = await fetch("/api/faqs", {
+    const res = await fetch(apiUrl("/api/faqs"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ category: addCat, question: addQ, answer: addA }),
@@ -217,7 +220,7 @@ export default function App() {
   async function handleEditFaq(e) {
     e.preventDefault();
     setManageFeedback({ type: "", text: "" });
-    const res = await fetch("/api/faqs", {
+    const res = await fetch(apiUrl("/api/faqs"), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: editId, category: editCat, question: editQ, answer: editA }),
@@ -234,7 +237,7 @@ export default function App() {
 
   async function handleDeleteFaq() {
     setManageFeedback({ type: "", text: "" });
-    const res = await fetch(`/api/faqs?id=${encodeURIComponent(delId)}`, { method: "DELETE" });
+    const res = await fetch(apiUrl(`/api/faqs?id=${encodeURIComponent(delId)}`), { method: "DELETE" });
     const data = await res.json();
     if (res.ok) {
       setDelConfirm(false);
@@ -249,7 +252,7 @@ export default function App() {
 
   async function handleSyncPinecone() {
     setPcMsg("");
-    const res = await fetch("/api/pinecone/sync", {
+    const res = await fetch(apiUrl("/api/pinecone/sync"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pinecone_api_key: pcKey, pinecone_index: pcIndex }),
@@ -266,7 +269,7 @@ export default function App() {
   async function handleRunEval() {
     setEvalLoading(true);
     try {
-      const res = await fetch("/api/evaluate", {
+      const res = await fetch(apiUrl("/api/evaluate"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ threshold }),
@@ -413,7 +416,7 @@ export default function App() {
             <button
               className="btn"
               style={{ marginTop: 6 }}
-              onClick={() => fetch("/api/reload", { method: "POST" }).then(fetchStatus)}
+              onClick={() => fetch(apiUrl("/api/reload"), { method: "POST" }).then(fetchStatus)}
             >
               🔄 Reload Knowledge Base
             </button>
@@ -568,7 +571,7 @@ export default function App() {
                 )}
                 <button
                   className="btn"
-                  onClick={() => fetch("/api/unknown", { method: "DELETE" }).then(fetchUnknown)}
+                  onClick={() => fetch(apiUrl("/api/unknown"), { method: "DELETE" }).then(fetchUnknown)}
                 >
                   🗑️ Clear Log
                 </button>

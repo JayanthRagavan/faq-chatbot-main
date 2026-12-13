@@ -78,14 +78,28 @@ class AppHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:
         pass
 
+    def _cors_origin(self) -> str:
+        raw = os.environ.get("ALLOWED_ORIGINS", "*").strip()
+        if not raw or raw == "*":
+            return "*"
+        allowed = {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
+        req_origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+        if req_origin in allowed:
+            return req_origin
+        return next(iter(allowed), "*")
+
+    def _send_cors_headers(self) -> None:
+        self.send_header("Access-Control-Allow-Origin", self._cors_origin())
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Vary", "Origin")
+
     def _send_json(self, status: int, payload: dict | list) -> None:
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self._send_cors_headers()
         self.end_headers()
         self.wfile.write(body)
 
@@ -96,14 +110,15 @@ class AppHandler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self._send_cors_headers()
         self.end_headers()
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
+
+        if path in {"/health", "/api/health"}:
+            return self._send_json(200, {"status": "ok"})
 
         if path == "/api/status":
             try:
