@@ -204,3 +204,15 @@ def test_pinecone_store_requires_api_key_and_gracefully_falls_back(monkeypatch):
     e = FAQEngine(method="tfidf", use_pinecone=True)
     assert not e.pinecone_active
     assert e.ask("Is there a campus library?")["confident"]
+
+
+def test_gemini_rag_requires_key_and_gracefully_falls_back(monkeypatch):
+    from chatbot.gemini_rag import generate_rag_answer, is_gemini_configured
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert not is_gemini_configured()
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        generate_rag_answer("Library?", [{"question": "Q", "answer": "A", "category": "Campus Facilities"}])
+    e = FAQEngine(method="tfidf", use_gemini=True)
+    r = e.ask("Is there a campus library?")
+    assert r["confident"] and not r["rag_used"]

@@ -78,6 +78,8 @@ class FAQEngine:
         use_pinecone: bool = False,
         pinecone_api_key: str | None = None,
         pinecone_index: str | None = None,
+        use_gemini: bool = False,
+        gemini_api_key: str | None = None,
     ):
         if method not in {*DEFAULT_THRESHOLDS, "auto"}:
             raise ValueError(f"method must be one of {sorted([*DEFAULT_THRESHOLDS, 'auto'])}")
@@ -90,6 +92,8 @@ class FAQEngine:
         self.pinecone_index = pinecone_index
         self.pinecone_store = None
         self.pinecone_active = False
+        self.use_gemini = use_gemini
+        self.gemini_api_key = gemini_api_key
         self.fallback_reason = None
         self._load_faqs(csv_path)
         if method == "auto":
@@ -289,8 +293,36 @@ class FAQEngine:
         confident = bool(ranked) and best_score >= effective_threshold and best_score > 0 and coverage >= self.min_coverage
         ambiguous = confident and len(ranked) > 1 and (best_score - ranked[1][1]) < AMBIGUITY_MARGIN
 
+        rag_used = False
         if confident:
             answer, category = self.answers[best_idx], self.categories[best_idx]
+            if self.use_gemini:
+                try:
+                    from chatbot.gemini_rag import generate_rag_answer, is_gemini_configured
+
+                    if is_gemini_configured(self.gemini_api_key):
+                        retrieved = [
+                            {
+                                "id": self.ids[i],
+                                "question": self.questions[i],
+                                "answer": self.answers[i],
+                                "category": self.categories[i],
+                                "score": s,
+                            }
+                            for i, s in ranked
+                            if s > 0
+                        ]
+                        rag_answer = generate_rag_answer(
+                            corrected or question,
+                            retrieved,
+                            api_key=self.gemini_api_key,
+                        )
+                        if rag_answer:
+                            answer = rag_answer
+                            rag_used = True
+                except Exception:
+                    # Gracefully fall back to the direct retrieved FAQ answer
+                    pass
         else:
             answer, category = FALLBACK_MESSAGE, None
             if question:
@@ -314,6 +346,7 @@ class FAQEngine:
             "corrections": corrections,
             "top_matches": top_matches,
             "method": self.method,
+            "rag_used": rag_used,
             "tfidf_score": round(float(tfidf_scores[best_idx]), 4) if tfidf_scores is not None and ranked else None,
             "semantic_score": round(float(emb_scores[best_idx]), 4) if emb_scores is not None and ranked else None,
         }

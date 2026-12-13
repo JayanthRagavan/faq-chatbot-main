@@ -1,0 +1,23 @@
+import { getConfig, loadLocalCsvFaqs } from "./_lib/store.js";
+
+export default async function handler(req, res) {
+  const { pineconeApiKey, pineconeIndex, geminiApiKey } = getConfig();
+  const faqs = loadLocalCsvFaqs(true);
+  const categories = [...new Set(faqs.map((f) => f.category))].sort();
+  return res.status(200).json({
+    method: "pinecone",
+    requested_method: "pinecone",
+    threshold: 0.45,
+    default_thresholds: { pinecone: 0.45, auto: 0.45 },
+    faq_count: faqs.length,
+    categories,
+    include_smu: true,
+    smu_available: true,
+    use_pinecone: Boolean(pineconeApiKey),
+    pinecone_active: Boolean(pineconeApiKey),
+    pinecone_index: pineconeIndex,
+    use_gemini: Boolean(geminiApiKey),
+    gemini_active: Boolean(geminiApiKey),
+    fallback_reason: null,
+  });
+}

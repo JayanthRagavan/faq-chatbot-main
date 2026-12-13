@@ -21,6 +21,7 @@ if ROOT not in sys.path:
 
 import chatbot.faq_engine as faq_engine
 from chatbot.faq_engine import DEFAULT_CSV, DEFAULT_THRESHOLDS, SMU_CSV, UNKNOWN_LOG, FAQEngine
+from chatbot.gemini_rag import is_gemini_configured
 from chatbot.knowledge_base import add_faq, delete_faq, load_faqs, update_faq
 from chatbot.pinecone_store import DEFAULT_INDEX_NAME, is_pinecone_configured
 from evaluation.evaluate import load as load_eval_set, metrics as eval_metrics, outcome as eval_outcome, run as run_eval
@@ -34,6 +35,8 @@ _STATE = {
     "use_pinecone": is_pinecone_configured(),
     "pinecone_api_key": os.environ.get("PINECONE_API_KEY", ""),
     "pinecone_index": os.environ.get("PINECONE_INDEX_NAME", DEFAULT_INDEX_NAME),
+    "use_gemini": is_gemini_configured(),
+    "gemini_api_key": os.environ.get("GEMINI_API_KEY", ""),
     "engine": None,
 }
 
@@ -49,6 +52,8 @@ def _get_engine(force_reload: bool = False) -> FAQEngine:
                     use_pinecone=_STATE["use_pinecone"],
                     pinecone_api_key=_STATE["pinecone_api_key"] or None,
                     pinecone_index=_STATE["pinecone_index"] or None,
+                    use_gemini=_STATE["use_gemini"],
+                    gemini_api_key=_STATE["gemini_api_key"] or None,
                 )
             except Exception as exc:
                 eng = FAQEngine(csv_path=csv_paths, method="tfidf")
@@ -70,6 +75,8 @@ def _status_payload(engine: FAQEngine) -> dict:
         "use_pinecone": _STATE["use_pinecone"],
         "pinecone_active": engine.pinecone_active,
         "pinecone_index": _STATE["pinecone_index"],
+        "use_gemini": _STATE["use_gemini"],
+        "gemini_active": bool(_STATE["use_gemini"] and is_gemini_configured(_STATE["gemini_api_key"])),
         "fallback_reason": engine.fallback_reason,
     }
 
@@ -193,6 +200,10 @@ class AppHandler(BaseHTTPRequestHandler):
                     _STATE["pinecone_api_key"] = str(data["pinecone_api_key"] or "")
                 if "pinecone_index" in data:
                     _STATE["pinecone_index"] = str(data["pinecone_index"] or DEFAULT_INDEX_NAME)
+                if "use_gemini" in data:
+                    _STATE["use_gemini"] = bool(data["use_gemini"])
+                if "gemini_api_key" in data:
+                    _STATE["gemini_api_key"] = str(data["gemini_api_key"] or "")
             try:
                 engine = _get_engine(force_reload=True)
                 return self._send_json(200, _status_payload(engine))
@@ -296,6 +307,9 @@ class AppHandler(BaseHTTPRequestHandler):
             faq_id = (qs.get("id") or [""])[0]
             try:
                 delete_faq(DEFAULT_CSV, faq_id)
+                engine = _get_engine()
+                if engine.pinecone_active and engine.pinecone_store is not None:
+                    engine.pinecone_store.delete_one(faq_id)
                 _get_engine(force_reload=True)
                 return self._send_json(200, {"ok": True})
             except (ValueError, KeyError, FileNotFoundError) as exc:

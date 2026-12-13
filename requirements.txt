@@ -6,5 +6,6 @@ pyspellchecker>=0.8
 streamlit>=1.30
 sentence-transformers>=2.2
 pinecone>=5.0
+google-genai>=1.0.0
 datasets>=2.18
 pytest>=7.0

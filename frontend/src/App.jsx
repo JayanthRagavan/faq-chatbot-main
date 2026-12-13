@@ -48,6 +48,8 @@ export default function App() {
   const [pcIndex, setPcIndex] = useState("college-faq-chatbot");
   const [pcEnabled, setPcEnabled] = useState(false);
   const [pcMsg, setPcMsg] = useState("");
+  const [geminiKey, setGeminiKey] = useState("");
+  const [geminiEnabled, setGeminiEnabled] = useState(false);
 
   const [manageTab, setManageTab] = useState("add");
   const [faqs, setFaqs] = useState([]);
@@ -75,6 +77,7 @@ export default function App() {
     setThreshold(data.default_thresholds?.[data.method] ?? data.threshold ?? 0.45);
     setPcIndex(data.pinecone_index || "college-faq-chatbot");
     setPcEnabled(Boolean(data.use_pinecone));
+    setGeminiEnabled(Boolean(data.use_gemini));
   }
 
   async function fetchFaqs() {
@@ -408,6 +411,31 @@ export default function App() {
               {pcMsg && <div className="alert alert-info">{pcMsg}</div>}
             </div>
 
+            <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #e0f2fe" }}>
+              <strong style={{ fontSize: "0.82rem" }}>✨ Gemini RAG (gemini-4-hydrogen)</strong>
+              <label>Gemini API Key</label>
+              <input
+                type="password"
+                value={geminiKey}
+                placeholder="AIza..."
+                onChange={(e) => setGeminiKey(e.target.value)}
+              />
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={geminiEnabled}
+                  onChange={(e) => {
+                    setGeminiEnabled(e.target.checked);
+                    updateSettings({
+                      use_gemini: e.target.checked,
+                      gemini_api_key: geminiKey,
+                    });
+                  }}
+                />
+                Enable Gemini RAG Answers
+              </label>
+            </div>
+
             {status.fallback_reason && <div className="alert alert-info">{status.fallback_reason}</div>}
             <div className="muted-note">
               Active: <b>{status.method}</b> · DB: <b>{status.pinecone_active ? "Pinecone" : "Local"}</b> · FAQs:{" "}
@@ -600,6 +628,7 @@ export default function App() {
             </span>
             <span className="pill">🧠 Mode: {status?.method || "loading..."}</span>
             <span className="pill">🗄️ DB: {status?.pinecone_active ? "Pinecone" : "Local"}</span>
+            {status?.gemini_active && <span className="pill">✨ RAG: Gemini</span>}
             <span className="pill">📚 {status?.faq_count ?? "..."} FAQs</span>
           </div>
         </section>
@@ -759,6 +788,7 @@ export default function App() {
                           <span className="badge badge-score">
                             Similarity {Number(m.result.score).toFixed(2)}
                           </span>
+                          {m.result.rag_used && <span className="badge badge-muted">✨ Gemini RAG</span>}
                           {m.result.method === "hybrid" && m.result.semantic_score != null && (
                             <span className="badge badge-muted">
                               Semantic {Number(m.result.semantic_score).toFixed(2)} · TF-IDF{" "}
