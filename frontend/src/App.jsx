@@ -40,18 +40,11 @@ export default function App() {
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const fileInputRef = useRef(null);
 
-  const [threshold, setThreshold] = useState(0.45);
+  const [threshold, setThreshold] = useState(0.28);
   const [panelRetrieval, setPanelRetrieval] = useState(false);
   const [panelManage, setPanelManage] = useState(false);
   const [panelUnknown, setPanelUnknown] = useState(false);
   const [panelEval, setPanelEval] = useState(false);
-
-  const [pcKey, setPcKey] = useState("");
-  const [pcIndex, setPcIndex] = useState("college-faq-chatbot");
-  const [pcEnabled, setPcEnabled] = useState(false);
-  const [pcMsg, setPcMsg] = useState("");
-  const [geminiKey, setGeminiKey] = useState("");
-  const [geminiEnabled, setGeminiEnabled] = useState(false);
 
   const [manageTab, setManageTab] = useState("add");
   const [faqs, setFaqs] = useState([]);
@@ -76,10 +69,7 @@ export default function App() {
     const res = await fetch(apiUrl("/api/status"));
     const data = await res.json();
     setStatus(data);
-    setThreshold(data.default_thresholds?.[data.method] ?? data.threshold ?? 0.45);
-    setPcIndex(data.pinecone_index || "college-faq-chatbot");
-    setPcEnabled(Boolean(data.use_pinecone));
-    setGeminiEnabled(Boolean(data.use_gemini));
+    setThreshold(data.default_thresholds?.[data.method] ?? data.threshold ?? 0.28);
   }
 
   async function fetchFaqs() {
@@ -142,9 +132,6 @@ export default function App() {
           question: q,
           threshold,
           top_k: 4,
-          ...(pcKey ? { pinecone_api_key: pcKey } : {}),
-          ...(pcIndex ? { pinecone_index: pcIndex } : {}),
-          ...(geminiKey ? { gemini_api_key: geminiKey } : {}),
         }),
       });
       const result = await res.json();
@@ -210,8 +197,6 @@ export default function App() {
         body: JSON.stringify({
           filename: file.name,
           dataBase64,
-          ...(pcKey ? { pinecone_api_key: pcKey } : {}),
-          ...(pcIndex ? { pinecone_index: pcIndex } : {}),
         }),
       });
       const data = await res.json();
@@ -368,22 +353,6 @@ export default function App() {
     }
   }
 
-  async function handleSyncPinecone() {
-    setPcMsg("");
-    const res = await fetch(apiUrl("/api/pinecone/sync"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pinecone_api_key: pcKey, pinecone_index: pcIndex }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setPcMsg(`Synced ${data.synced} FAQs to Pinecone index '${data.index}'.`);
-      fetchStatus();
-    } else {
-      setPcMsg(`Error: ${data.error}`);
-    }
-  }
-
   async function handleRunEval() {
     setEvalLoading(true);
     try {
@@ -462,28 +431,6 @@ export default function App() {
 
         {panelRetrieval && status && (
           <div className="card">
-            <label>Retrieval Method</label>
-            <select
-              value={status.requested_method}
-              onChange={(e) => updateSettings({ method: e.target.value })}
-            >
-              <option value="auto">auto (Dynamic Hybrid)</option>
-              <option value="hybrid">hybrid (BGE + TF-IDF)</option>
-              <option value="embeddings">embeddings (BGE Semantic)</option>
-              <option value="tfidf">tfidf (Lexical)</option>
-            </select>
-
-            {status.smu_available && (
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={status.include_smu}
-                  onChange={(e) => updateSettings({ include_smu: e.target.checked })}
-                />
-                Include SMU_FAQDataset (250 FAQs)
-              </label>
-            )}
-
             <label>Confidence Threshold: {threshold.toFixed(2)}</label>
             <input
               type="range"
@@ -493,76 +440,9 @@ export default function App() {
               value={threshold}
               onChange={(e) => setThreshold(parseFloat(e.target.value))}
             />
-
-            <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #e0f2fe" }}>
-              <strong style={{ fontSize: "0.82rem" }}>☁️ Pinecone Vector DB</strong>
-              <label>Pinecone API Key</label>
-              <input
-                type="password"
-                value={pcKey}
-                placeholder="pcsk_..."
-                onChange={(e) => setPcKey(e.target.value)}
-              />
-              <label>Index Name</label>
-              <input type="text" value={pcIndex} onChange={(e) => setPcIndex(e.target.value)} />
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={pcEnabled}
-                  onChange={(e) => {
-                    setPcEnabled(e.target.checked);
-                    updateSettings({
-                      use_pinecone: e.target.checked,
-                      pinecone_api_key: pcKey,
-                      pinecone_index: pcIndex,
-                    });
-                  }}
-                />
-                Use Pinecone Vector DB
-              </label>
-              <button className="btn" type="button" onClick={handleSyncPinecone}>
-                ☁️ Sync FAQs to Pinecone
-              </button>
-              {pcMsg && <div className="alert alert-info">{pcMsg}</div>}
-            </div>
-
-            <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #e0f2fe" }}>
-              <strong style={{ fontSize: "0.82rem" }}>✨ Gemini RAG (gemini-4-hydrogen)</strong>
-              <label>Gemini API Key</label>
-              <input
-                type="password"
-                value={geminiKey}
-                placeholder="AIza..."
-                onChange={(e) => setGeminiKey(e.target.value)}
-              />
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={geminiEnabled}
-                  onChange={(e) => {
-                    setGeminiEnabled(e.target.checked);
-                    updateSettings({
-                      use_gemini: e.target.checked,
-                      gemini_api_key: geminiKey,
-                    });
-                  }}
-                />
-                Enable Gemini RAG Answers
-              </label>
-            </div>
-
-            {status.fallback_reason && <div className="alert alert-info">{status.fallback_reason}</div>}
             <div className="muted-note">
-              Active: <b>{status.method}</b> · DB: <b>{status.pinecone_active ? "Pinecone" : "Local"}</b> · FAQs:{" "}
-              <b>{status.faq_count}</b>
+              Answers below this similarity score use the fallback response.
             </div>
-            <button
-              className="btn"
-              style={{ marginTop: 6 }}
-              onClick={() => fetch(apiUrl("/api/reload"), { method: "POST" }).then(fetchStatus)}
-            >
-              🔄 Reload Knowledge Base
-            </button>
           </div>
         )}
 
