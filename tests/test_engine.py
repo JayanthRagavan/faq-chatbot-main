@@ -182,3 +182,25 @@ def test_update_and_delete_faq_helpers(tmp_path):
     assert [r["id"] for r in load_faqs(str(path))] == [id2]
     with pytest.raises(KeyError):
         delete_faq(str(path), id1)
+
+
+def test_smu_preprocessed_dataset_and_multi_csv_engine():
+    assert os.path.exists(faq_engine.SMU_CSV)
+    e = FAQEngine(csv_path=[faq_engine.DEFAULT_CSV, faq_engine.SMU_CSV], method="tfidf")
+    assert len(e.questions) > 300
+    assert REQUIRED_CATEGORIES <= set(e.categories)
+    r = e.ask("What is the SMU Academic Calendar?")
+    assert r["confident"] and "calendar" in r["answer"].lower()
+
+
+def test_pinecone_store_requires_api_key_and_gracefully_falls_back(monkeypatch):
+    from chatbot.pinecone_store import PineconeFAQStore, is_pinecone_configured
+
+    monkeypatch.delenv("PINECONE_API_KEY", raising=False)
+    assert not is_pinecone_configured()
+    with pytest.raises(ValueError, match="PINECONE_API_KEY"):
+        PineconeFAQStore()
+    # FAQEngine with use_pinecone=True falls back cleanly to local index when unconfigured
+    e = FAQEngine(method="tfidf", use_pinecone=True)
+    assert not e.pinecone_active
+    assert e.ask("Is there a campus library?")["confident"]

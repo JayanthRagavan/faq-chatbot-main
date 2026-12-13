@@ -15,7 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from chatbot.faq_engine import DEFAULT_CSV, FAQEngine
+from chatbot.faq_engine import DEFAULT_CSV, SMU_CSV, FAQEngine
 
 
 def main() -> None:
@@ -23,12 +23,15 @@ def main() -> None:
     ap.add_argument("--method", default="auto", choices=["auto", "hybrid", "tfidf", "embeddings"])
     ap.add_argument("--threshold", type=float, default=None, help="confidence threshold (0-1)")
     ap.add_argument("--csv", default=DEFAULT_CSV, help="knowledge-base CSV")
+    ap.add_argument("--include-smu", action="store_true", help="also load preprocessed SMU_FAQDataset")
+    ap.add_argument("--pinecone", action="store_true", help="store/query embeddings in Pinecone (requires PINECONE_API_KEY)")
     args = ap.parse_args()
 
     try:
         if args.threshold is not None and not 0.0 <= args.threshold <= 1.0:
             raise ValueError("Threshold must be between 0.0 and 1.0.")
-        engine = FAQEngine(args.csv, threshold=args.threshold, method=args.method)
+        csv_paths = [args.csv, SMU_CSV] if (args.include_smu and os.path.exists(SMU_CSV)) else args.csv
+        engine = FAQEngine(csv_paths, threshold=args.threshold, method=args.method, use_pinecone=args.pinecone)
     except (ValueError, FileNotFoundError) as exc:
         raise SystemExit(f"Error: {exc}") from exc
 

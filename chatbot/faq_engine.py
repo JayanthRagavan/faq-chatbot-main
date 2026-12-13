@@ -49,6 +49,7 @@ AMBIGUITY_MARGIN = 0.05
 
 _BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CSV = os.path.join(_BASE_DIR, "data", "faqs.csv")
+SMU_CSV = os.path.join(_BASE_DIR, "data", "smu_faqs_preprocessed.csv")
 UNKNOWN_LOG = os.path.join(_BASE_DIR, "logs", "unknown_questions.csv")
 
 FALLBACK_MESSAGE = (
@@ -70,10 +71,13 @@ class FAQEngine:
 
     def __init__(
         self,
-        csv_path: str = DEFAULT_CSV,
+        csv_path: str | list[str] = DEFAULT_CSV,
         threshold: float | None = None,
         method: str = "auto",
         hybrid_alpha: float = HYBRID_ALPHA,
+        use_pinecone: bool = False,
+        pinecone_api_key: str | None = None,
+        pinecone_index: str | None = None,
     ):
         if method not in {*DEFAULT_THRESHOLDS, "auto"}:
             raise ValueError(f"method must be one of {sorted([*DEFAULT_THRESHOLDS, 'auto'])}")
@@ -81,6 +85,11 @@ class FAQEngine:
             raise ValueError("hybrid_alpha must be between 0.0 and 1.0")
         self.requested_method = method
         self.hybrid_alpha = hybrid_alpha
+        self.use_pinecone = use_pinecone
+        self.pinecone_api_key = pinecone_api_key
+        self.pinecone_index = pinecone_index
+        self.pinecone_store = None
+        self.pinecone_active = False
         self.fallback_reason = None
         self._load_faqs(csv_path)
         if method == "auto":
@@ -101,19 +110,33 @@ class FAQEngine:
 
     # -- initialisation -----------------------------------------------------
 
-    def _load_faqs(self, csv_path: str) -> None:
-        df = pd.read_csv(csv_path).dropna(subset=["question", "answer"]) if os.path.exists(csv_path) else None
-        if df is None:
-            raise FileNotFoundError(f"Knowledge base not found: {csv_path}")
-        if "question" not in df.columns or "answer" not in df.columns:
-            raise ValueError(f"CSV at '{csv_path}' must contain 'question' and 'answer' columns.")
-        df = df.reset_index(drop=True)
-        self.questions: list[str] = df["question"].astype(str).tolist()
-        self.answers: list[str] = df["answer"].astype(str).tolist()
+    def _load_faqs(self, csv_path: str | list[str]) -> None:
+        paths = [csv_path] if isinstance(csv_path, str) else list(csv_path)
+        frames = []
+        for path in paths:
+            if not os.path.exists(path):
+                raise FileNotFoundError(f"Knowledge base not found: {path}")
+            df = pd.read_csv(path).dropna(subset=["question", "answer"])
+            if "question" not in df.columns or "answer" not in df.columns:
+                raise ValueError(f"CSV at '{path}' must contain 'question' and 'answer' columns.")
+            frames.append(df)
+        combined = pd.concat(frames, ignore_index=True)
+        # Deduplicate questions case-insensitively while preserving order
+        combined["_qkey"] = combined["question"].astype(str).str.strip().str.casefold()
+        combined = combined.drop_duplicates(subset=["_qkey"], keep="first").drop(columns=["_qkey"]).reset_index(drop=True)
+        self.questions: list[str] = combined["question"].astype(str).tolist()
+        self.answers: list[str] = combined["answer"].astype(str).tolist()
         self.categories: list[str] = (
-            df["category"].fillna("General").astype(str).tolist() if "category" in df.columns else ["General"] * len(df)
+            combined["category"].fillna("General").astype(str).tolist()
+            if "category" in combined.columns
+            else ["General"] * len(combined)
         )
-        self.ids: list[str] = df["id"].astype(str).tolist() if "id" in df.columns else [f"Q{i + 1}" for i in range(len(df))]
+        self.ids: list[str] = (
+            combined["id"].astype(str).tolist()
+            if "id" in combined.columns
+            else [f"Q{i + 1}" for i in range(len(combined))]
+        )
+        self._id_to_pos: dict[str, int] = {fid: idx for idx, fid in enumerate(self.ids)}
         self.kb_vocab = set(" ".join(preprocess(t) for t in self.questions + self.answers).split())
         self.speller = SpellCorrector(self.questions + self.answers, extra_words=SYNONYMS)
 
@@ -135,7 +158,48 @@ class FAQEngine:
                 # Light Q+A index used only as a tie-breaker in hybrid fusion
                 qa_enriched = [f"{cat}: {q} {a}" for cat, q, a in zip(self.categories, self.questions, self.answers)]
                 self.ans_emb_index = build_embeddings(qa_enriched)
+            if self.use_pinecone:
+                self._init_pinecone()
         self.index = self.emb_index if self.method == "embeddings" else self.tfidf_index
+
+    def _init_pinecone(self) -> None:
+        """Connect to Pinecone and sync the current FAQ embeddings if configured."""
+        try:
+            from chatbot.pinecone_store import PineconeFAQStore
+
+            dim = int(self.emb_index.shape[1]) if self.emb_index is not None else 384
+            store = PineconeFAQStore(
+                api_key=self.pinecone_api_key,
+                index_name=self.pinecone_index,
+                dimension=dim,
+            )
+            store.upsert_faqs(self.ids, self.categories, self.questions, self.answers, self.emb_index)
+            self.pinecone_store = store
+            self.pinecone_active = True
+        except Exception as exc:
+            self.pinecone_store = None
+            self.pinecone_active = False
+            self.fallback_reason = f"Pinecone unavailable ({type(exc).__name__}: {exc}); using local vector index."
+
+    def sync_pinecone(self) -> int:
+        """Upsert all loaded FAQ embeddings into Pinecone and return count synced."""
+        if self.emb_index is None:
+            from chatbot.embedder import build_embeddings
+
+            enriched = [f"{cat}: {q}" for cat, q in zip(self.categories, self.questions)]
+            self.emb_index = build_embeddings(enriched)
+        if self.pinecone_store is None:
+            from chatbot.pinecone_store import PineconeFAQStore
+
+            dim = int(self.emb_index.shape[1])
+            self.pinecone_store = PineconeFAQStore(
+                api_key=self.pinecone_api_key,
+                index_name=self.pinecone_index,
+                dimension=dim,
+            )
+        count = self.pinecone_store.upsert_faqs(self.ids, self.categories, self.questions, self.answers, self.emb_index)
+        self.pinecone_active = True
+        return count
 
     def _coverage(self, text: str) -> float:
         """Share of the query's content words that appear anywhere in the knowledge base."""
@@ -181,7 +245,16 @@ class FAQEngine:
                 from chatbot.embedder import embed_query
 
                 q_emb = embed_query(corrected)
-                emb_scores = get_all_scores(q_emb, self.emb_index)
+                if self.pinecone_active and self.pinecone_store is not None:
+                    import numpy as np
+
+                    emb_scores = np.zeros(len(self.questions), dtype=float)
+                    for m in self.pinecone_store.query(q_emb, top_k=min(max(top_k * 5, 25), len(self.questions))):
+                        pos = self._id_to_pos.get(m["id"])
+                        if pos is not None:
+                            emb_scores[pos] = max(0.0, min(1.0, float(m["score"])))
+                else:
+                    emb_scores = get_all_scores(q_emb, self.emb_index)
 
             if self.method == "hybrid":
                 max_emb = float(emb_scores.max()) if len(emb_scores) else 0.0
