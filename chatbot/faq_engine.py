@@ -21,6 +21,7 @@ Public API:
 
 import csv
 import os
+import re
 from datetime import datetime
 
 import pandas as pd
@@ -323,6 +324,10 @@ class FAQEngine:
                 except Exception:
                     # Gracefully fall back to the direct retrieved FAQ answer
                     pass
+            if not rag_used and re.search(r"\b(without|no|not|never|exempt|skip|waive|don't|dont)\b", question, re.I):
+                if re.match(r"^(yes|no)[.,!:\s]+", answer, re.I):
+                    stripped = re.sub(r"^(yes|no)[.,!:\s]+", "", answer, count=1, flags=re.I).strip()
+                    answer = f'Regarding "{self.questions[best_idx]}": {stripped}'
         else:
             answer, category = FALLBACK_MESSAGE, None
             if question:

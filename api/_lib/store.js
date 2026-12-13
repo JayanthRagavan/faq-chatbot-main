@@ -437,6 +437,16 @@ export function shortenAnswer(text, maxSentences = 2, maxChars = 260) {
   return out;
 }
 
+export function polaritySafeAnswer(question, matchedQuestion, rawAnswer) {
+  let ans = shortenAnswer(rawAnswer);
+  const hasNegation = /\b(without|no|not|never|exempt|skip|waive|dont|don't)\b/i.test(question || "");
+  if (hasNegation && /^(yes|no)[.,!:\s]/i.test(ans)) {
+    const stripped = ans.replace(/^(yes|no)[.,!:\s]+/i, "").trim();
+    ans = matchedQuestion ? `Regarding "${matchedQuestion}": ${stripped}` : stripped;
+  }
+  return ans;
+}
+
 export async function ensurePineconeSeeded(apiKey, indexName) {
   const { host } = await ensurePineconeIndex(apiKey, indexName);
   const statsRes = await fetch(`https://${host}/describe_index_stats`, {
@@ -518,7 +528,10 @@ export async function callGeminiPrompt(prompt, apiKey) {
         `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(apiKey)}`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
           body: JSON.stringify({ model, input: prompt }),
         }
       );
@@ -535,13 +548,16 @@ export async function callGeminiPrompt(prompt, apiKey) {
     }
   }
   // 2. Try standard generateContent API
-  for (const model of [GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]) {
+  for (const model of [GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]) {
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
           }),
@@ -589,6 +605,7 @@ export async function generateGeminiRag(question, retrievedFaqs, apiKey) {
   const prompt =
     "You are an intelligent College Helpdesk Assistant. " +
     "Reply in 1 to 2 short, crisp, direct sentences using ONLY the retrieved context below. " +
+    "Pay strict attention to negations (such as 'without', 'no', 'not'): if the context says a requirement is mandatory and the student asks if they can skip it, answer 'No, ...' directly. " +
     "Do not add filler, greetings, or unverified facts.\n\n" +
     `Retrieved Context:\n${context}\n\n` +
     `Student Question: ${question}\n\nShort Answer:`;

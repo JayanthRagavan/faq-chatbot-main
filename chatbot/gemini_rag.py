@@ -44,6 +44,7 @@ def generate_rag_answer(
     prompt = (
         "You are an intelligent College Helpdesk Assistant. "
         "Reply in 1 to 2 short, crisp, direct sentences using ONLY the retrieved college FAQ context below. "
+        "Pay strict attention to negations (such as 'without', 'no', 'not'): if the context says a requirement is mandatory and the student asks if they can skip it, answer 'No, ...' directly. "
         "Do not add filler, greetings, or unverified facts.\n\n"
         f"Retrieved FAQ Context:\n{context_text}\n\n"
         f"Student Question: {question}\n\n"

@@ -6,10 +6,11 @@ import {
   getConfig,
   handleGreeting,
   isGreeting,
+  loadLocalCsvFaqs,
   logUnknownQuestion,
+  polaritySafeAnswer,
   queryPinecone,
   scoreTfidfCosine,
-  shortenAnswer,
 } from "./_lib/store.js";
 
 export default async function handler(req, res) {
@@ -33,20 +34,51 @@ export default async function handler(req, res) {
 
   try {
     const { corrected, corrections } = correctQuerySpelling(question);
-    let semanticMatches = await queryPinecone(corrected, pineconeApiKey, pineconeIndex, Math.max(topK, 6));
+    // Run Pinecone semantic query + local TF-IDF cosine scoring
+    const tfidfMap = scoreTfidfCosine(corrected);
+    let semanticMatches = await queryPinecone(corrected, pineconeApiKey, pineconeIndex, Math.max(topK, 10));
     if (semanticMatches.length === 0) {
       await ensurePineconeSeeded(pineconeApiKey, pineconeIndex);
-      semanticMatches = await queryPinecone(corrected, pineconeApiKey, pineconeIndex, Math.max(topK, 6));
+      semanticMatches = await queryPinecone(corrected, pineconeApiKey, pineconeIndex, Math.max(topK, 10));
     }
 
-    // Hybrid re-ranking: combine Pinecone semantic similarity with fast TF-IDF cosine similarity
-    const tfidfMap = scoreTfidfCosine(corrected);
-    const matches = semanticMatches
+    // Merge Pinecone semantic candidates + top TF-IDF lexical candidates for true hybrid fusion
+    const candidateMap = new Map();
+    for (const m of semanticMatches) {
+      candidateMap.set(m.id, { ...m, sem: Math.max(0, Math.min(1, Number(m.score || 0))) });
+    }
+    const topLexIds = [...tfidfMap.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+    if (topLexIds.length > 0) {
+      const allFaqs = new Map(loadLocalCsvFaqs(true).map((f) => [f.id, f]));
+      for (const [id] of topLexIds) {
+        if (!candidateMap.has(id) && allFaqs.has(id)) {
+          const f = allFaqs.get(id);
+          candidateMap.set(id, { ...f, sem: 0 });
+        }
+      }
+    }
+
+    const candidates = [...candidateMap.values()];
+    const maxSem = candidates.reduce((acc, c) => Math.max(acc, c.sem), 0);
+    const maxLex = candidates.reduce((acc, c) => Math.max(acc, Number(tfidfMap.get(c.id) || 0)), 0);
+    const dynamicAlpha = Math.min(0.85, Math.max(0.45, 0.68 + 0.25 * (maxSem - maxLex)));
+
+    const matches = candidates
       .map((m) => {
-        const sem = Math.max(0, Math.min(1, Number(m.score || 0)));
+        const sem = m.sem;
         const lex = Math.max(0, Math.min(1, Number(tfidfMap.get(m.id) || 0)));
-        const hybrid = lex > 0 ? 0.72 * sem + 0.28 * lex : sem;
-        return { ...m, score: Number(hybrid.toFixed(4)), semantic_score: Number(sem.toFixed(4)), tfidf_score: Number(lex.toFixed(4)) };
+        const hybrid = lex > 0 && sem > 0 ? dynamicAlpha * sem + (1 - dynamicAlpha) * lex : Math.max(sem, lex * 0.85);
+        return {
+          id: m.id,
+          category: m.category,
+          question: m.question,
+          answer: m.answer,
+          score: Number(hybrid.toFixed(4)),
+          semantic_score: Number(sem.toFixed(4)),
+          tfidf_score: Number(lex.toFixed(4)),
+        };
       })
       .sort((a, b) => b.score - a.score)
       .slice(0, topK);
@@ -63,7 +95,7 @@ export default async function handler(req, res) {
       return res.status(200).json(fb);
     }
 
-    let answer = shortenAnswer(best.answer);
+    let answer = polaritySafeAnswer(question, best.question, best.answer);
     let ragUsed = false;
     if (geminiApiKey) {
       try {
