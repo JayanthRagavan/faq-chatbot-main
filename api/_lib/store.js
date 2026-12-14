@@ -709,3 +709,206 @@ export function buildFallbackResponse(matches, threshold) {
 export function sendJson(res, status, payload) {
   res.status(status).json(payload);
 }
+
+// ---------------------------------------------------------------------------
+// Domain-Wise Query Analytics (Serverless Store)
+// ---------------------------------------------------------------------------
+export const ANALYTICS_DOMAINS = [
+  "Admissions",
+  "Academics",
+  "Placements",
+  "Scholarships",
+  "Examinations",
+  "Campus Facilities",
+  "Fees and Payments",
+  "Other / Unsupported Queries",
+];
+
+const FEES_TERMS = new Set([
+  "fee", "fees", "tuition", "payment", "pay", "refund", "installment",
+  "dues", "receipt", "upi", "challan", "cost", "charges",
+]);
+
+const analyticsRecords = [];
+const seenRequestIds = new Set();
+
+export function classifyAnalyticsDomain(question, category, confident) {
+  const toks = new Set(preprocessTokens(question));
+  const raw = new Set((String(question || "").toLowerCase().match(/[a-z]+/g) || []));
+  for (const t of FEES_TERMS) {
+    if (toks.has(t) || raw.has(t)) return "Fees and Payments";
+  }
+  if (confident && ANALYTICS_DOMAINS.includes(category)) return category;
+  return "Other / Unsupported Queries";
+}
+
+export function extractAnalyticsKeywords(question, maxKeywords = 6) {
+  const lower = String(question || "").toLowerCase();
+  const keywords = [];
+  const seen = new Set();
+  for (const phrase of [
+    "campus placements", "campus recruitment", "average package", "salary package",
+    "eligibility criteria", "tuition fees", "application fee", "hall ticket",
+    "admit card", "student accommodation", "medical centre", "entrance exam",
+  ]) {
+    if (lower.includes(phrase)) {
+      keywords.push(phrase.replace(/\b\w/g, (c) => c.toUpperCase()));
+      seen.add(phrase);
+      for (const p of phrase.split(" ")) seen.add(SYNONYMS[p] || p);
+    }
+  }
+  for (const tok of preprocessTokens(question)) {
+    if (tok.length < 3 || seen.has(tok)) continue;
+    seen.add(tok);
+    keywords.push(tok.replace(/\b\w/g, (c) => c.toUpperCase()));
+    if (keywords.length >= maxKeywords) break;
+  }
+  return keywords.slice(0, maxKeywords);
+}
+
+export function recordAnalyticsQuery(question, result, threshold = 0.28, sessionId = "", requestId = "") {
+  const q = String(question || "").trim();
+  if (!q) return null;
+  if (requestId && seenRequestIds.has(requestId)) return null;
+  if (requestId) seenRequestIds.add(requestId);
+  const score = Number(result?.score || 0);
+  const confident = Boolean(result?.confident);
+  const domain = classifyAnalyticsDomain(q, result?.category, confident);
+  const keywords = extractAnalyticsKeywords(q);
+  const answer_status =
+    !confident ? "Unanswered" : score >= threshold + 0.1 ? "Answered" : "Low Confidence";
+  const rec = {
+    query_id: `${Date.now()}-${analyticsRecords.length + 1}`,
+    original_query: q,
+    normalized_query: preprocessTokens(q).join(" ") || q.toLowerCase(),
+    domain,
+    keywords,
+    timestamp: new Date().toISOString().slice(0, 19).replace("T", " "),
+    confidence_score: Number(score.toFixed(4)),
+    answer_status,
+    session_id: sessionId || "",
+  };
+  analyticsRecords.push(rec);
+  return rec;
+}
+
+function filterByDate(records, range = "all", start = "", end = "") {
+  const now = new Date();
+  const r = String(range || "all").toLowerCase();
+  if (r === "today") {
+    const day = now.toISOString().slice(0, 10);
+    return records.filter((x) => x.timestamp.startsWith(day));
+  }
+  if (r === "7d" || r === "last_7_days") {
+    const cutoff = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+    return records.filter((x) => x.timestamp.slice(0, 10) >= cutoff);
+  }
+  if (r === "30d" || r === "last_30_days") {
+    const cutoff = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10);
+    return records.filter((x) => x.timestamp.slice(0, 10) >= cutoff);
+  }
+  if (r === "custom" && start && end) {
+    return records.filter((x) => x.timestamp.slice(0, 10) >= start && x.timestamp.slice(0, 10) <= end);
+  }
+  return records;
+}
+
+export function getAnalyticsSummary(range, start, end) {
+  const recs = filterByDate(analyticsRecords, range, start, end);
+  const todayPrefix = new Date().toISOString().slice(0, 10);
+  const domCounts = new Map();
+  const kwCounts = new Map();
+  let unanswered = 0;
+  let lowConf = 0;
+  for (const r of recs) {
+    domCounts.set(r.domain, (domCounts.get(r.domain) || 0) + 1);
+    for (const k of r.keywords) kwCounts.set(k, (kwCounts.get(k) || 0) + 1);
+    if (r.answer_status === "Unanswered") unanswered++;
+    if (r.answer_status === "Low Confidence") lowConf++;
+  }
+  const topDom = [...domCounts.entries()].sort((a, b) => b[1] - a[1])[0];
+  const topKw = [...kwCounts.entries()].sort((a, b) => b[1] - a[1])[0];
+  return {
+    total_queries: recs.length,
+    most_asked_domain: topDom?.[0] || "N/A",
+    most_asked_domain_count: topDom?.[1] || 0,
+    most_frequent_keyword: topKw?.[0] || "N/A",
+    most_frequent_keyword_count: topKw?.[1] || 0,
+    unanswered_queries: unanswered,
+    low_confidence_queries: lowConf,
+    queries_today: analyticsRecords.filter((x) => x.timestamp.startsWith(todayPrefix)).length,
+  };
+}
+
+export function getAnalyticsDomains(range, start, end) {
+  const recs = filterByDate(analyticsRecords, range, start, end);
+  const counts = new Map();
+  for (const r of recs) counts.set(r.domain, (counts.get(r.domain) || 0) + 1);
+  const total = recs.length || 1;
+  return ANALYTICS_DOMAINS.map((d) => ({
+    domain: d,
+    count: counts.get(d) || 0,
+    percentage: recs.length ? Number(((100 * (counts.get(d) || 0)) / total).toFixed(1)) : 0,
+  }));
+}
+
+export function getAnalyticsDomainQueries(domain, sort = "recent", page = 1, pageSize = 25, range, start, end) {
+  const recs = filterByDate(analyticsRecords, range, start, end).filter((r) => r.domain === domain);
+  const freqMap = new Map();
+  for (const r of analyticsRecords) freqMap.set(r.normalized_query, (freqMap.get(r.normalized_query) || 0) + 1);
+  const enriched = recs.map((r) => ({ ...r, query_frequency: freqMap.get(r.normalized_query) || 1 }));
+  if (sort === "lowest_confidence") enriched.sort((a, b) => a.confidence_score - b.confidence_score);
+  else if (sort === "frequent") enriched.sort((a, b) => b.query_frequency - a.query_frequency);
+  else enriched.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  const offset = Math.max(0, (page - 1) * pageSize);
+  return { domain, total: enriched.length, page, page_size: pageSize, queries: enriched.slice(offset, offset + pageSize) };
+}
+
+export function getAnalyticsKeywords(domain = "All", range, start, end, limit = 10) {
+  const recs = filterByDate(analyticsRecords, range, start, end).filter((r) => domain === "All" || r.domain === domain);
+  const counts = new Map();
+  for (const r of recs) for (const k of r.keywords) counts.set(k, (counts.get(k) || 0) + 1);
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([keyword, count]) => ({ keyword, count }));
+}
+
+export function getAnalyticsKeywordQueries(keyword, range, start, end) {
+  const kwLower = String(keyword || "").toLowerCase();
+  const recs = filterByDate(analyticsRecords, range, start, end)
+    .filter((r) => r.keywords.some((k) => k.toLowerCase() === kwLower))
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  return { keyword, total: recs.length, queries: recs };
+}
+
+export function getAnalyticsTrends(range, start, end) {
+  const recs = filterByDate(analyticsRecords, range, start, end);
+  const byDay = new Map();
+  const kwCounts = new Map();
+  for (const r of recs) {
+    const day = r.timestamp.slice(0, 10);
+    const cur = byDay.get(day) || { date: day, total: 0, issues: 0 };
+    cur.total++;
+    if (r.answer_status !== "Answered") cur.issues++;
+    byDay.set(day, cur);
+    for (const k of r.keywords) kwCounts.set(k, (kwCounts.get(k) || 0) + 1);
+  }
+  return {
+    daily: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    top_keywords: [...kwCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([keyword, count]) => ({ keyword, count })),
+  };
+}
+
+export function getAnalyticsUnanswered(range, start, end) {
+  const recs = filterByDate(analyticsRecords, range, start, end);
+  const map = new Map();
+  for (const r of recs) {
+    if (r.answer_status === "Answered") continue;
+    const cur = map.get(r.domain) || { domain: r.domain, unanswered: 0, low_confidence: 0 };
+    if (r.answer_status === "Unanswered") cur.unanswered++;
+    else cur.low_confidence++;
+    map.set(r.domain, cur);
+  }
+  return [...map.values()].sort((a, b) => b.unanswered + b.low_confidence - (a.unanswered + a.low_confidence));
+}

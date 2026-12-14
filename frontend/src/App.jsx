@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import AdminAnalytics from "./AdminAnalytics.jsx";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 const apiUrl = (path) => `${API_BASE}${path}`;
@@ -45,6 +46,8 @@ export default function App() {
   const [panelManage, setPanelManage] = useState(false);
   const [panelUnknown, setPanelUnknown] = useState(false);
   const [panelEval, setPanelEval] = useState(false);
+  const [panelAnalytics, setPanelAnalytics] = useState(false);
+  const [sessionId] = useState(() => `sess-${Math.random().toString(36).slice(2, 10)}`);
 
   const [manageTab, setManageTab] = useState("add");
   const [faqs, setFaqs] = useState([]);
@@ -132,6 +135,8 @@ export default function App() {
           question: q,
           threshold,
           top_k: 4,
+          session_id: sessionId,
+          request_id: `${sessionId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         }),
       });
       const result = await res.json();
@@ -297,6 +302,7 @@ export default function App() {
     setPanelManage(false);
     setPanelUnknown(false);
     setPanelEval(false);
+    setPanelAnalytics(false);
     setEvalReport(null);
   }
 
@@ -604,6 +610,10 @@ export default function App() {
             <button className="btn btn-left" onClick={() => setPanelEval((v) => !v)}>
               {panelEval ? "▾" : "▸"} 📊 Evaluation & Report
             </button>
+
+            <button className="btn btn-left" onClick={() => setPanelAnalytics((v) => !v)}>
+              {panelAnalytics ? "▾" : "▸"} 📈 Query Analytics
+            </button>
           </>
         ) : (
           <div className="muted-note">
@@ -635,6 +645,8 @@ export default function App() {
           </div>
         ) : (
           <>
+            {isAdmin && panelAnalytics && <AdminAnalytics apiUrl={apiUrl} />}
+
             {isAdmin && panelEval && (
               <section className="card" style={{ marginBottom: 20 }}>
                 <h3 style={{ marginTop: 0, color: "#0c4a6e" }}>

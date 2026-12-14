@@ -13,13 +13,14 @@ import sys
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 import chatbot.faq_engine as faq_engine
+from chatbot.analytics_store import AnalyticsStore
 from chatbot.faq_engine import DEFAULT_CSV, DEFAULT_THRESHOLDS, SMU_CSV, UNKNOWN_LOG, FAQEngine
 from chatbot.gemini_rag import is_gemini_configured
 from chatbot.knowledge_base import add_faq, delete_faq, load_faqs, update_faq
@@ -29,6 +30,7 @@ from evaluation.evaluate import load as load_eval_set, metrics as eval_metrics, 
 FRONTEND_DIST = os.path.join(ROOT, "frontend", "dist")
 
 _LOCK = threading.Lock()
+_ANALYTICS = AnalyticsStore()
 _STATE = {
     "method": "auto",
     "include_smu": os.path.exists(SMU_CSV),
@@ -146,6 +148,46 @@ class AppHandler(BaseHTTPRequestHandler):
                     rows = list(csv.DictReader(f))
             return self._send_json(200, {"rows": rows})
 
+        if path.startswith("/api/admin/analytics/"):
+            qs = parse_qs(parsed.query)
+            date_range = (qs.get("range") or ["all"])[0]
+            start_date = (qs.get("start") or [None])[0]
+            end_date = (qs.get("end") or [None])[0]
+
+            if path == "/api/admin/analytics/summary":
+                return self._send_json(200, _ANALYTICS.get_summary(date_range, start_date, end_date))
+            if path == "/api/admin/analytics/domains":
+                return self._send_json(200, {"domains": _ANALYTICS.get_domains(date_range, start_date, end_date)})
+            if path.startswith("/api/admin/analytics/domain/"):
+                domain = unquote(path[len("/api/admin/analytics/domain/"):])
+                sort_by = (qs.get("sort") or ["recent"])[0]
+                page = int((qs.get("page") or ["1"])[0])
+                page_size = int((qs.get("page_size") or ["25"])[0])
+                return self._send_json(
+                    200,
+                    _ANALYTICS.get_domain_queries(domain, sort_by, page, page_size, date_range, start_date, end_date),
+                )
+            if path == "/api/admin/analytics/keywords":
+                domain = (qs.get("domain") or ["All"])[0]
+                limit = int((qs.get("limit") or ["10"])[0])
+                return self._send_json(
+                    200,
+                    {"keywords": _ANALYTICS.get_keywords(domain, date_range, start_date, end_date, limit)},
+                )
+            if path.startswith("/api/admin/analytics/keyword/"):
+                keyword = unquote(path[len("/api/admin/analytics/keyword/"):])
+                return self._send_json(
+                    200,
+                    _ANALYTICS.get_keyword_queries(keyword, date_range, start_date, end_date),
+                )
+            if path == "/api/admin/analytics/trends":
+                return self._send_json(200, _ANALYTICS.get_trends(date_range, start_date, end_date))
+            if path == "/api/admin/analytics/unanswered":
+                return self._send_json(
+                    200,
+                    {"domains": _ANALYTICS.get_unanswered_by_domain(date_range, start_date, end_date)},
+                )
+
         # Serve built React app from frontend/dist
         if os.path.isdir(FRONTEND_DIST):
             rel = path.lstrip("/") or "index.html"
@@ -179,9 +221,20 @@ class AppHandler(BaseHTTPRequestHandler):
                 return self._send_json(400, {"error": "Question is required."})
             threshold = data.get("threshold")
             top_k = int(data.get("top_k", 4))
+            history = data.get("history")
+            session_id = str(data.get("session_id") or "")
+            request_id = str(data.get("request_id") or "")
             try:
                 engine = _get_engine()
-                res = engine.ask(question, threshold=float(threshold) if threshold is not None else None, top_k=top_k)
+                thr = float(threshold) if threshold is not None else engine.threshold
+                res = engine.ask(question, threshold=thr, top_k=top_k, history=history)
+                _ANALYTICS.record_query(
+                    question,
+                    res,
+                    threshold=thr,
+                    session_id=session_id,
+                    request_id=request_id,
+                )
                 return self._send_json(200, res)
             except ValueError as exc:
                 return self._send_json(400, {"error": str(exc)})

@@ -421,6 +421,67 @@ input[type="range"] {
   flex-shrink: 0;
 }
 
+/* Admin Query Analytics Dashboard */
+.analytics-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.analytics-filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+  align-items: center;
+}
+
+.summary-grid-6 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.analytics-subcard {
+  background: #f8fbff;
+  border: 1px solid var(--blue-200);
+  border-radius: 12px;
+  padding: 14px;
+  margin-top: 12px;
+}
+
+.analytics-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.query-item {
+  background: var(--white);
+  border: 1px solid var(--blue-200);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.kw-highlight {
+  background: var(--yellow-200);
+  color: var(--yellow-900);
+  border: 1px solid var(--yellow-500);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-weight: 700;
+}
+
+@media (max-width: 860px) {
+  .summary-grid-6,
+  .analytics-two-col {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Evaluation Dashboard */
 .metrics-grid {
   display: grid;

@@ -229,3 +229,43 @@ def test_response_caching_and_contextual_followup():
     history = [{"role": "user", "content": "Is there a campus library?"}, {"role": "bot", "result": r1}]
     follow = e.ask("where is it?", history=history, threshold=0.2)
     assert follow["confident"] and "library" in follow["matched_question"].lower()
+
+
+def test_analytics_store_end_to_end(tmp_path):
+    from chatbot.analytics_store import AnalyticsStore
+
+    db_file = str(tmp_path / "analytics.db")
+    store = AnalyticsStore(db_path=db_file)
+    e = FAQEngine(method="tfidf")
+
+    q_plc = "What companies usually recruit students from this college?"
+    q_adm = "How can I apply for admission?"
+    q_fee = "How much are the tuition fees?"
+    q_oos = "Can you book a flight ticket for me?"
+
+    store.record_query(q_plc, e.ask(q_plc), threshold=0.5, session_id="s1", request_id="req-1")
+    store.record_query(q_plc, e.ask(q_plc), threshold=0.5, session_id="s1", request_id="req-1")  # duplicate blocked
+    store.record_query(q_adm, e.ask(q_adm), threshold=0.5, session_id="s1", request_id="req-2")
+    store.record_query(q_fee, e.ask(q_fee), threshold=0.5, session_id="s1", request_id="req-3")
+    store.record_query(q_oos, e.ask(q_oos), threshold=0.5, session_id="s1", request_id="req-4")
+
+    # Reload from disk to verify persistence
+    reloaded = AnalyticsStore(db_path=db_file)
+    summary = reloaded.get_summary("today")
+    assert summary["total_queries"] == 4
+    assert summary["unanswered_queries"] == 1
+
+    domains = {d["domain"]: d["count"] for d in reloaded.get_domains("today")}
+    assert domains["Placements"] == 1
+    assert domains["Admissions"] == 1
+    assert domains["Fees and Payments"] == 1
+    assert domains["Other / Unsupported Queries"] == 1
+
+    plc_drill = reloaded.get_domain_queries("Placements", sort_by="recent")
+    assert plc_drill["total"] == 1 and plc_drill["queries"][0]["original_query"] == q_plc
+    assert len(plc_drill["queries"][0]["keywords"]) >= 1
+
+    kw_top = reloaded.get_keywords("Placements")
+    assert len(kw_top) >= 1
+    kw_match = reloaded.get_keyword_queries(kw_top[0]["keyword"])
+    assert kw_match["total"] >= 1
