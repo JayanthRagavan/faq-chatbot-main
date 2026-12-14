@@ -20,7 +20,7 @@ BT
 14 TL
 () Tj T*
 (================================================) Tj T*
-(SANA AI - INTELLIGENT COLLEGE HELPDESK ASSISTANT) Tj T*
+(VANI AI - INTELLIGENT COLLEGE HELPDESK ASSISTANT) Tj T*
 (================================================) Tj T*
 (Complete Technical Documentation \(Open-Source & Cost-Free Edition\)) Tj T*
 () Tj T*
@@ -58,7 +58,7 @@ BT
 () Tj T*
 () Tj T*
 (1.1 Introduction) Tj T*
-(SANA AI - Intelligent College Helpdesk Assistant is an automated, open-source) Tj T*
+(Vani AI - Intelligent College Helpdesk Assistant is an automated, open-source) Tj T*
 (question-answering and analytics platform built using Python, Pandas, NLTK, Scikit-learn,) Tj T*
 (Sentence Transformers, SQLite, and React \(Vite + Recharts\). It runs completely locally) Tj T*
 (without requiring any paid LLM APIs.) Tj T*
@@ -67,7 +67,7 @@ BT
 (1.2 Problem Statement) Tj T*
 (Colleges receive hundreds of repetitive student queries daily across Admissions,) Tj T*
 ET
-BT /F1 8 Tf 48 28 Td (SANA AI - Intelligent College Helpdesk Assistant | Page 1 of 9) Tj ET
+BT /F1 8 Tf 48 28 Td (Vani AI - Intelligent College Helpdesk Assistant | Page 1 of 9) Tj ET
 endstream
 endobj
 6 0 obj
@@ -124,12 +124,12 @@ BT
 (      Engine --> CSV["data/faqs.csv + data/smu_faqs_preprocessed.csv"]) Tj T*
 (      Store --> DB["logs/query_analytics.db \(SQLite\)"]) Tj T*
 (------------------------------------------------------------) Tj T*
-(Figure 1: High-level system architecture of SANA AI.) Tj T*
+(Figure 1: High-level system architecture of Vani AI.) Tj T*
 () Tj T*
 (\(Detailed workflow diagrams for all 6 subsystems are in documentation/Architecture.md.\)) Tj T*
 () Tj T*
 ET
-BT /F1 8 Tf 48 28 Td (SANA AI - Intelligent College Helpdesk Assistant | Page 2 of 9) Tj ET
+BT /F1 8 Tf 48 28 Td (Vani AI - Intelligent College Helpdesk Assistant | Page 2 of 9) Tj ET
 endstream
 endobj
 8 0 obj
@@ -191,7 +191,7 @@ BT
 (4. Tokenization: Uses nltk.tokenize.word_tokenize \(with regex/whitespace fallback if NLTK) Tj T*
 (data is offline or restricted\).) Tj T*
 ET
-BT /F1 8 Tf 48 28 Td (SANA AI - Intelligent College Helpdesk Assistant | Page 3 of 9) Tj ET
+BT /F1 8 Tf 48 28 Td (Vani AI - Intelligent College Helpdesk Assistant | Page 3 of 9) Tj ET
 endstream
 endobj
 10 0 obj
@@ -253,7 +253,7 @@ BT
 () Tj T*
 (1. Contextual Follow-up Expansion: Short pronoun follow-ups \(e.g., "where is it?"\) are) Tj T*
 ET
-BT /F1 8 Tf 48 28 Td (SANA AI - Intelligent College Helpdesk Assistant | Page 4 of 9) Tj ET
+BT /F1 8 Tf 48 28 Td (Vani AI - Intelligent College Helpdesk Assistant | Page 4 of 9) Tj ET
 endstream
 endobj
 12 0 obj
@@ -315,7 +315,7 @@ BT
 (  - Domain-Wise Top-10 Keyword Frequency Chart \(clickable to filter matching questions\),) Tj T*
 (User Activity Chart, Daily Trends, and Unanswered Analysis.) Tj T*
 ET
-BT /F1 8 Tf 48 28 Td (SANA AI - Intelligent College Helpdesk Assistant | Page 5 of 9) Tj ET
+BT /F1 8 Tf 48 28 Td (Vani AI - Intelligent College Helpdesk Assistant | Page 5 of 9) Tj ET
 endstream
 endobj
 14 0 obj
@@ -377,7 +377,7 @@ BT
 () Tj T*
 (11. Results and Analysis) Tj T*
 ET
-BT /F1 8 Tf 48 28 Td (SANA AI - Intelligent College Helpdesk Assistant | Page 6 of 9) Tj ET
+BT /F1 8 Tf 48 28 Td (Vani AI - Intelligent College Helpdesk Assistant | Page 6 of 9) Tj ET
 endstream
 endobj
 16 0 obj
@@ -439,7 +439,7 @@ BT
 (8000 with zero external services required.) Tj T*
 () Tj T*
 ET
-BT /F1 8 Tf 48 28 Td (SANA AI - Intelligent College Helpdesk Assistant | Page 7 of 9) Tj ET
+BT /F1 8 Tf 48 28 Td (Vani AI - Intelligent College Helpdesk Assistant | Page 7 of 9) Tj ET
 endstream
 endobj
 18 0 obj
@@ -482,7 +482,7 @@ BT
 (16. Conclusion) Tj T*
 (--------------) Tj T*
 () Tj T*
-(SANA AI successfully delivers an intelligent, cost-free College Helpdesk Assistant that) Tj T*
+(Vani AI successfully delivers an intelligent, cost-free College Helpdesk Assistant that) Tj T*
 (satisfies all assignment requirements, achieves 91.7% decision accuracy with 100%) Tj T*
 (out-of-scope refusal and 23.21 ms average cold latency, and provides a full role-based) Tj T*
 (Admin Analytics and RAG Evaluation portal.) Tj T*
@@ -501,7 +501,7 @@ BT
 (EMNLP \(2019\)) Tj T*
 (6. Cormack, Clarke, & Buettcher, Reciprocal Rank Fusion Outperforms Condorcet and) Tj T*
 ET
-BT /F1 8 Tf 48 28 Td (SANA AI - Intelligent College Helpdesk Assistant | Page 8 of 9) Tj ET
+BT /F1 8 Tf 48 28 Td (Vani AI - Intelligent College Helpdesk Assistant | Page 8 of 9) Tj ET
 endstream
 endobj
 20 0 obj
@@ -553,7 +553,7 @@ BT
 (lists.) Tj T*
 (- TF-IDF: Term Frequency-Inverse Document Frequency lexical weighting scheme.) Tj T*
 ET
-BT /F1 8 Tf 48 28 Td (SANA AI - Intelligent College Helpdesk Assistant | Page 9 of 9) Tj ET
+BT /F1 8 Tf 48 28 Td (Vani AI - Intelligent College Helpdesk Assistant | Page 9 of 9) Tj ET
 endstream
 endobj
 xref

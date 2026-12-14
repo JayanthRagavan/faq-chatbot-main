@@ -1,6 +1,6 @@
 # System Architecture & Technical Workflows
 
-This document details the architecture and core processing workflows of **SANA AI – Intelligent College Helpdesk Assistant**.
+This document details the architecture and core processing workflows of **Vani AI – Intelligent College Helpdesk Assistant**.
 
 ---
 
