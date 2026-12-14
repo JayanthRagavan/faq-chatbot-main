@@ -36,6 +36,7 @@ import {
   parseCsv,
   polaritySafeAnswer,
   queryPinecone,
+  queryPineconeBatch,
   rateAdminQuery,
   recordAnalyticsQuery,
   registerVercelUser,
@@ -403,9 +404,16 @@ export default async function handler(req, res) {
       const errors = [];
       const metrics = { ins: 0, oos: 0, top1: 0, top3: 0, correct: 0, wrong: 0, false_fb: 0, oos_ok: 0, decisions_ok: 0, n: rows.length };
       const byType = { paraphrase: [0, 0], spelling: [0, 0], ambiguous: [0, 0], out_of_scope: [0, 0] };
-      for (const r of rows) {
+      const batchMatches = await queryPineconeBatch(
+        rows.map((r) => r.query),
+        pineconeApiKey,
+        pineconeIndex,
+        3
+      );
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
         const expected = new Set((r.expected || "").split("|"));
-        const matches = await queryPinecone(r.query, pineconeApiKey, pineconeIndex, 3);
+        const matches = batchMatches[i] || [];
         const t1 = matches[0] || { id: "-", question: "-", score: 0 };
         const answered = t1.score >= threshold && t1.score > 0;
         let outcome;

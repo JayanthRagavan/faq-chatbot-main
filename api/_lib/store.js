@@ -479,6 +479,48 @@ export async function queryPinecone(question, apiKey, indexName, topK = 4) {
   }));
 }
 
+export async function queryPineconeBatch(questions, apiKey, indexName, topK = 3) {
+  const { host, dimension } = await ensurePineconeIndex(apiKey, indexName);
+  const allVectors = [];
+  for (let i = 0; i < questions.length; i += 50) {
+    const chunk = questions.slice(i, i + 50);
+    const vecs = await embedTexts(chunk, apiKey, "query", dimension);
+    allVectors.push(...vecs);
+  }
+  const results = new Array(questions.length).fill(null).map(() => []);
+  const concurrency = 10;
+  for (let i = 0; i < allVectors.length; i += concurrency) {
+    const slice = allVectors.slice(i, i + concurrency);
+    const batchMatches = await Promise.all(
+      slice.map(async (vec) => {
+        if (!vec) return [];
+        const res = await fetchWithTimeout(
+          `https://${host}/query`,
+          {
+            method: "POST",
+            headers: { "Api-Key": apiKey, "Content-Type": "application/json" },
+            body: JSON.stringify({ vector: vec, topK, includeMetadata: true, namespace: NAMESPACE }),
+          },
+          4000
+        );
+        if (!res.ok) return [];
+        const data = await res.json();
+        return (data.matches || []).map((m) => ({
+          id: String(m.id),
+          score: Number(m.score || 0),
+          category: String(m.metadata?.category || "General"),
+          question: String(m.metadata?.question || ""),
+          answer: String(m.metadata?.answer || ""),
+        }));
+      })
+    );
+    batchMatches.forEach((m, offset) => {
+      results[i + offset] = m;
+    });
+  }
+  return results;
+}
+
 export async function deleteFaqFromPinecone(faqId, apiKey, indexName) {
   const { host } = await ensurePineconeIndex(apiKey, indexName);
   const res = await fetch(`https://${host}/vectors/delete`, {
@@ -758,10 +800,41 @@ const FEES_TERMS = new Set([
   "dues", "receipt", "upi", "challan", "cost", "charges",
 ]);
 
+const ANALYTICS_TMP_FILE = "/tmp/vani_analytics_state.json";
 const analyticsRecords = [];
 const queryCommunications = [];
 const seenRequestIds = new Set();
 const usersMap = new Map();
+
+function loadAnalyticsState() {
+  try {
+    if (fs.existsSync(ANALYTICS_TMP_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(ANALYTICS_TMP_FILE, "utf8"));
+      if (Array.isArray(raw.records)) {
+        analyticsRecords.splice(0, analyticsRecords.length, ...raw.records);
+      }
+      if (Array.isArray(raw.comms)) {
+        queryCommunications.splice(0, queryCommunications.length, ...raw.comms);
+      }
+    }
+  } catch {
+    // ignore /tmp read errors
+  }
+}
+
+function saveAnalyticsState() {
+  try {
+    fs.writeFileSync(
+      ANALYTICS_TMP_FILE,
+      JSON.stringify({ records: analyticsRecords.slice(-500), comms: queryCommunications.slice(-500) }),
+      "utf8"
+    );
+  } catch {
+    // ignore /tmp write errors
+  }
+}
+
+loadAnalyticsState();
 
 const AUTH_SECRET = process.env.AUTH_SECRET || process.env.PINECONE_API_KEY || "vidhya-college-faq-secret-key";
 
@@ -944,6 +1017,7 @@ export function recordAnalyticsQuery(question, result, threshold = 0.28, session
     session_id: sessionId || "",
   };
   analyticsRecords.push(rec);
+  saveAnalyticsState();
   return rec;
 }
 
@@ -1192,6 +1266,7 @@ export function rateAdminQuery(queryId, rating, notes = "") {
   if (!rec) return false;
   rec.manual_eval = rating;
   rec.eval_notes = notes;
+  saveAnalyticsState();
   return true;
 }
 
@@ -1222,6 +1297,7 @@ export function markAdminKbResolved(queryId, adminName = "Administrator") {
     message: "Verified answer added to the Knowledge Base by Admin.",
     timestamp: new Date().toISOString().slice(0, 19).replace("T", " "),
   });
+  saveAnalyticsState();
 }
 
 export function addQueryCommunication(queryId, senderUserId, senderRole, senderName, message) {
@@ -1244,6 +1320,7 @@ export function addQueryCommunication(queryId, senderUserId, senderRole, senderN
     timestamp: new Date().toISOString().slice(0, 19).replace("T", " "),
   };
   queryCommunications.push(entry);
+  saveAnalyticsState();
   return entry;
 }
 

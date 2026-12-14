@@ -452,8 +452,17 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ threshold }),
       });
-      const data = await res.json();
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = { error: `Evaluation failed (status ${res.status})` };
+      }
       if (res.ok) setEvalReport(data);
+      else setEvalReport({ error: data.error || "Evaluation failed." });
+    } catch (err) {
+      setEvalReport({ error: err?.message || "Network error during evaluation." });
     } finally {
       setEvalLoading(false);
     }
@@ -827,7 +836,13 @@ export default function App() {
                   {evalLoading ? "Running Evaluation..." : "▶️ Run Evaluation on Separate Test Set"}
                 </button>
 
-                {evalReport && (
+                {evalReport && evalReport.error && (
+                  <div className="alert alert-err" style={{ marginTop: 10 }}>
+                    {evalReport.error}
+                  </div>
+                )}
+
+                {evalReport && evalReport.metrics && (
                   <div style={{ marginTop: 14 }}>
                     <div className="metrics-grid">
                       <div className="metric-card">

@@ -78,6 +78,9 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated, syncTick = 
   const [commThreads, setCommThreads] = useState([]);
   const [adminReplyDrafts, setAdminReplyDrafts] = useState({});
   const [sendingReplyId, setSendingReplyId] = useState("");
+  const [evalTestQuery, setEvalTestQuery] = useState("");
+  const [evalTestLoading, setEvalTestLoading] = useState(false);
+  const [evalTestMsg, setEvalTestMsg] = useState("");
 
   const [selectedDomain, setSelectedDomain] = useState(null);
   const [domainSort, setDomainSort] = useState("recent");
@@ -155,6 +158,40 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated, syncTick = 
       headers: authHeaders,
     });
     if (res.ok) setKeywordQueries(await res.json());
+  }
+
+  async function handleEvalTestQuery(e) {
+    e.preventDefault();
+    const q = evalTestQuery.trim();
+    if (!q) return;
+    setEvalTestLoading(true);
+    setEvalTestMsg("");
+    try {
+      const res = await fetch(apiUrl("/api/ask"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({
+          question: q,
+          top_k: 4,
+          request_id: `admin-eval-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEvalTestMsg(`Evaluation failed: ${data.error || "Unknown error"}`);
+      } else {
+        setEvalTestQuery("");
+        setEvalTestMsg(
+          `Evaluated "${q}" — Category: ${data.category || "Fallback"}, Confidence: ${Number(data.score || 0).toFixed(2)}, Latency: ${Number(data.latency_ms || 0).toFixed(1)} ms`
+        );
+        await loadDashboard();
+        if (onSynced) onSynced();
+      }
+    } catch (err) {
+      setEvalTestMsg(`Evaluation error: ${err?.message || "Network error"}`);
+    } finally {
+      setEvalTestLoading(false);
+    }
   }
 
   async function handleRate(queryId, rating) {
@@ -620,7 +657,29 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated, syncTick = 
             </button>
           </div>
 
+          <form onSubmit={handleEvalTestQuery} className="analytics-subcard" style={{ marginBottom: 14 }}>
+            <strong>Evaluate a Query (Live RAG Evaluation)</strong>
+            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+              <input
+                type="text"
+                placeholder="Enter any student query to run live RAG evaluation..."
+                value={evalTestQuery}
+                onChange={(e) => setEvalTestQuery(e.target.value)}
+                style={{ marginTop: 0 }}
+              />
+              <button className="btn btn-primary" type="submit" style={{ width: "auto", whiteSpace: "nowrap" }} disabled={evalTestLoading}>
+                {evalTestLoading ? "Evaluating..." : "▶️ Evaluate Query"}
+              </button>
+            </div>
+            {evalTestMsg && <div className="alert alert-info" style={{ marginTop: 8 }}>{evalTestMsg}</div>}
+          </form>
+
           <strong>Manual Answer Evaluation (Rate RAG Responses)</strong>
+          {evalMetrics.queries.length === 0 ? (
+            <div className="alert alert-info" style={{ marginTop: 8 }}>
+              No query records available yet for this date filter. Submit a query above or in Chat Assistant to see live RAG evaluation metrics.
+            </div>
+          ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8, maxHeight: 360, overflowY: "auto" }}>
             {evalMetrics.queries.map((q) => (
               <div key={q.query_id} className="query-item">
@@ -666,6 +725,7 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated, syncTick = 
               </div>
             ))}
           </div>
+          )}
         </div>
       )}
 
