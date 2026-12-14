@@ -51,6 +51,8 @@ export default function App() {
   const [panelUnknown, setPanelUnknown] = useState(false);
   const [panelEval, setPanelEval] = useState(false);
   const [panelAnalytics, setPanelAnalytics] = useState(false);
+  const [portalView, setPortalView] = useState("chat");
+  const [syncTick, setSyncTick] = useState(0);
   const [sessionId] = useState(() => `sess-${Math.random().toString(36).slice(2, 10)}`);
 
   const [manageTab, setManageTab] = useState("add");
@@ -175,6 +177,7 @@ export default function App() {
         ]);
       } else {
         setMessages((prev) => [...prev, { role: "bot", result, timestamp: now }]);
+        setSyncTick((t) => t + 1);
       }
     } finally {
       setLoadingAsk(false);
@@ -354,6 +357,7 @@ export default function App() {
     setPanelUnknown(false);
     setPanelEval(false);
     setPanelAnalytics(false);
+    setPortalView("chat");
     setEvalReport(null);
   }
 
@@ -511,8 +515,11 @@ export default function App() {
         <strong style={{ fontSize: "0.86rem" }}>Workspace Options</strong>
 
         {profile && (
-          <button className="btn btn-left" onClick={() => setPanelMyHistory((v) => !v)}>
-            {panelMyHistory ? "▾" : "▸"} 📜 My Query History
+          <button
+            className="btn btn-left"
+            onClick={() => setPortalView((v) => (v === "user_dashboard" ? "chat" : "user_dashboard"))}
+          >
+            {portalView === "user_dashboard" ? "▾" : "▸"} 👤 User Portal Dashboard
           </button>
         )}
 
@@ -693,11 +700,14 @@ export default function App() {
             )}
 
             <button className="btn btn-left" onClick={() => setPanelEval((v) => !v)}>
-              {panelEval ? "▾" : "▸"} 📊 Evaluation & Report
+              {panelEval ? "▾" : "▸"} 📊 Evaluation &amp; Report
             </button>
 
-            <button className="btn btn-left" onClick={() => setPanelAnalytics((v) => !v)}>
-              {panelAnalytics ? "▾" : "▸"} 📈 Query Analytics
+            <button
+              className="btn btn-left"
+              onClick={() => setPortalView((v) => (v === "admin_dashboard" ? "chat" : "admin_dashboard"))}
+            >
+              {portalView === "admin_dashboard" ? "▾" : "▸"} 🛡️ Admin Portal Dashboard
             </button>
           </>
         ) : (
@@ -730,12 +740,47 @@ export default function App() {
           </div>
         ) : (
           <>
-            {panelMyHistory && (
-              <UserHistoryPanel apiUrl={apiUrl} token={profile.token} userName={profile.name} />
+            <div className="tabs" style={{ marginBottom: 16 }}>
+              <button
+                className={`tab-btn ${portalView === "chat" ? "active" : ""}`}
+                onClick={() => setPortalView("chat")}
+              >
+                💬 Chat Assistant
+              </button>
+              <button
+                className={`tab-btn ${portalView === "user_dashboard" ? "active" : ""}`}
+                onClick={() => setPortalView("user_dashboard")}
+              >
+                👤 User Portal Dashboard
+              </button>
+              {isAdmin && (
+                <button
+                  className={`tab-btn ${portalView === "admin_dashboard" ? "active" : ""}`}
+                  onClick={() => setPortalView("admin_dashboard")}
+                >
+                  🛡️ Admin Portal Dashboard
+                </button>
+              )}
+            </div>
+
+            {portalView === "user_dashboard" && (
+              <UserHistoryPanel
+                apiUrl={apiUrl}
+                token={profile.token}
+                userName={profile.name}
+                syncTick={syncTick}
+                onCommunicated={() => setSyncTick((t) => t + 1)}
+              />
             )}
 
-            {isAdmin && panelAnalytics && (
-              <AdminAnalytics apiUrl={apiUrl} token={profile.token} onKbUpdated={fetchStatus} />
+            {isAdmin && portalView === "admin_dashboard" && (
+              <AdminAnalytics
+                apiUrl={apiUrl}
+                token={profile.token}
+                onKbUpdated={fetchStatus}
+                syncTick={syncTick}
+                onSynced={() => setSyncTick((t) => t + 1)}
+              />
             )}
 
             {isAdmin && panelEval && (
@@ -855,20 +900,22 @@ export default function App() {
               </section>
             )}
 
-            {messages.length === 0 && (
-              <div>
-                <p style={{ fontWeight: 700, marginBottom: 8 }}>Popular questions to get started:</p>
-                <div className="samples-grid">
-                  {SAMPLE_QUESTIONS.map((q) => (
-                    <button key={q} className="btn" onClick={() => submitQuestion(q)}>
-                      {q}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            {portalView === "chat" && (
+              <>
+                {messages.length === 0 && (
+                  <div>
+                    <p style={{ fontWeight: 700, marginBottom: 8 }}>Popular questions to get started:</p>
+                    <div className="samples-grid">
+                      {SAMPLE_QUESTIONS.map((q) => (
+                        <button key={q} className="btn" onClick={() => submitQuestion(q)}>
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-            <div className="chat-list">
+                <div className="chat-list">
               {messages.map((m, idx) =>
                 m.role === "user" ? (
                   <div key={idx} className="msg-card user">
@@ -953,11 +1000,13 @@ export default function App() {
                 </button>
               </div>
             )}
+              </>
+            )}
           </>
         )}
       </main>
 
-      {profile && (
+      {profile && portalView === "chat" && (
         <div className="chat-input-bar">
           <form
             className="chat-input-form"

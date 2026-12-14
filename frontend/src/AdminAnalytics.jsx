@@ -60,7 +60,7 @@ function HighlightedText({ text, keywords }) {
   );
 }
 
-export default function AdminAnalytics({ apiUrl, token, onKbUpdated }) {
+export default function AdminAnalytics({ apiUrl, token, onKbUpdated, syncTick = 0, onSynced }) {
   const [activeTab, setActiveTab] = useState("overview");
   const [dateRange, setDateRange] = useState("all");
   const [startDate, setStartDate] = useState("");
@@ -75,6 +75,9 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated }) {
   const [unanswered, setUnanswered] = useState([]);
   const [evalMetrics, setEvalMetrics] = useState(null);
   const [kbSuggestions, setKbSuggestions] = useState([]);
+  const [commThreads, setCommThreads] = useState([]);
+  const [adminReplyDrafts, setAdminReplyDrafts] = useState({});
+  const [sendingReplyId, setSendingReplyId] = useState("");
 
   const [selectedDomain, setSelectedDomain] = useState(null);
   const [domainSort, setDomainSort] = useState("recent");
@@ -109,7 +112,7 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated }) {
     setLoading(true);
     try {
       const qs = buildQueryParams();
-      const [sRes, dRes, uActRes, tRes, uRes, kRes, evRes, kbRes] = await Promise.all([
+      const [sRes, dRes, uActRes, tRes, uRes, kRes, evRes, kbRes, cRes] = await Promise.all([
         fetch(apiUrl(`/api/admin/analytics/summary?${qs}`), { headers: authHeaders }),
         fetch(apiUrl(`/api/admin/analytics/domains?${qs}`), { headers: authHeaders }),
         fetch(apiUrl(`/api/admin/analytics/users?${qs}`), { headers: authHeaders }),
@@ -120,6 +123,7 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated }) {
         }),
         fetch(apiUrl(`/api/admin/evaluation/metrics?${qs}`), { headers: authHeaders }),
         fetch(apiUrl("/api/admin/kb/suggestions"), { headers: authHeaders }),
+        fetch(apiUrl("/api/admin/communications"), { headers: authHeaders }),
       ]);
       if (sRes.ok) setSummary(await sRes.json());
       if (dRes.ok) setDomains((await dRes.json()).domains || []);
@@ -129,6 +133,7 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated }) {
       if (kRes.ok) setKeywords((await kRes.json()).keywords || []);
       if (evRes.ok) setEvalMetrics(await evRes.json());
       if (kbRes.ok) setKbSuggestions((await kbRes.json()).suggestions || []);
+      if (cRes.ok) setCommThreads((await cRes.json()).threads || []);
     } finally {
       setLoading(false);
     }
@@ -158,7 +163,30 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated }) {
       headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({ query_id: queryId, rating }),
     });
-    if (res.ok) loadDashboard();
+    if (res.ok) {
+      await loadDashboard();
+      if (onSynced) onSynced();
+    }
+  }
+
+  async function sendAdminReply(queryId) {
+    const msg = (adminReplyDrafts[queryId] || "").trim();
+    if (!msg) return;
+    setSendingReplyId(queryId);
+    try {
+      const res = await fetch(apiUrl("/api/query/communicate"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({ query_id: queryId, message: msg }),
+      });
+      if (res.ok) {
+        setAdminReplyDrafts((prev) => ({ ...prev, [queryId]: "" }));
+        await loadDashboard();
+        if (onSynced) onSynced();
+      }
+    } finally {
+      setSendingReplyId("");
+    }
   }
 
   async function handleResolveKb(e) {
@@ -176,12 +204,13 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated }) {
     });
     const data = await res.json();
     if (res.ok) {
-      setResolveMsg(`Added verified FAQ ${data.id} to Knowledge Base!`);
+      setResolveMsg(`Added verified FAQ ${data.id} to Knowledge Base and notified student!`);
       setResolveTarget(null);
       setResolveQ("");
       setResolveA("");
-      loadDashboard();
+      await loadDashboard();
       if (onKbUpdated) onKbUpdated();
+      if (onSynced) onSynced();
     } else {
       setResolveMsg(`Error: ${data.error}`);
     }
@@ -235,7 +264,7 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated }) {
 
   useEffect(() => {
     loadDashboard();
-  }, [dateRange, kwDomainFilter, token]);
+  }, [dateRange, kwDomainFilter, token, syncTick]);
 
   useEffect(() => {
     if (selectedDomain) loadDomainDetails(selectedDomain, domainSort);
@@ -262,6 +291,9 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated }) {
         </button>
         <button className={`tab-btn ${activeTab === "eval" ? "active" : ""}`} onClick={() => setActiveTab("eval")}>
           🧪 RAG Evaluation &amp; Reports
+        </button>
+        <button className={`tab-btn ${activeTab === "comms" ? "active" : ""}`} onClick={() => setActiveTab("comms")}>
+          💬 User ↔ Admin Comms ({commThreads.filter((t) => t.needs_admin_reply).length} pending)
         </button>
         <button className={`tab-btn ${activeTab === "kb" ? "active" : ""}`} onClick={() => setActiveTab("kb")}>
           🛠️ KB Improvement ({kbSuggestions.length})
@@ -614,9 +646,99 @@ export default function AdminAnalytics({ apiUrl, token, onKbUpdated }) {
                     </button>
                   ))}
                 </div>
+                <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                  <input
+                    type="text"
+                    placeholder="Send linked reply to this user's portal..."
+                    value={adminReplyDrafts[q.query_id] || ""}
+                    onChange={(e) => setAdminReplyDrafts((prev) => ({ ...prev, [q.query_id]: e.target.value }))}
+                    style={{ marginTop: 0 }}
+                  />
+                  <button
+                    className="btn btn-primary"
+                    style={{ width: "auto", whiteSpace: "nowrap" }}
+                    disabled={sendingReplyId === q.query_id || !(adminReplyDrafts[q.query_id] || "").trim()}
+                    onClick={() => sendAdminReply(q.query_id)}
+                  >
+                    {sendingReplyId === q.query_id ? "Sending..." : "Reply to User"}
+                  </button>
+                </div>
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {activeTab === "comms" && (
+        <div>
+          <p className="muted-note">
+            Two-way linked communication threads between the <b>User Portal</b> and <b>Admin Portal</b>. Replies update both ends immediately.
+          </p>
+          {commThreads.length === 0 ? (
+            <div className="alert alert-info">
+              No User ↔ Admin communication threads yet. Students can message Admin from their User Portal Dashboard, or Admin can reply from RAG Evaluation.
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {commThreads.map((t) => (
+                <div key={t.query_id} className="query-item">
+                  <div style={{ fontWeight: 700 }}>{t.original_query}</div>
+                  <div className="badges" style={{ marginTop: 6 }}>
+                    <span className="badge badge-ok">{t.domain}</span>
+                    <span className="badge badge-muted">User: {t.display_name}</span>
+                    <span className="badge badge-score">Conf: {Number(t.confidence_score).toFixed(2)}</span>
+                    <span className="badge badge-muted">{t.answer_status}</span>
+                    {t.needs_admin_reply && <span className="badge badge-warn">Needs Admin Reply</span>}
+                    {t.kb_resolved && <span className="badge badge-ok">KB Resolved ✓</span>}
+                  </div>
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: "8px 10px",
+                      background: "#f8fafc",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: 8,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                    }}
+                  >
+                    {t.messages.map((m) => (
+                      <div key={m.comm_id} style={{ fontSize: "0.84rem" }}>
+                        <span
+                          className={`badge ${m.sender_role === "Staff / Admin" ? "badge-ok" : "badge-score"}`}
+                          style={{ marginRight: 6 }}
+                        >
+                          {m.sender_role === "Staff / Admin" ? `Admin (${m.sender_name})` : `Student (${m.sender_name})`}
+                        </span>
+                        <span>{m.message}</span>
+                        <span className="muted-note" style={{ marginLeft: 8, fontSize: "0.75rem" }}>
+                          {m.timestamp}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                    <input
+                      type="text"
+                      placeholder="Write a reply to update the User Portal..."
+                      value={adminReplyDrafts[t.query_id] || ""}
+                      onChange={(e) => setAdminReplyDrafts((prev) => ({ ...prev, [t.query_id]: e.target.value }))}
+                      style={{ marginTop: 0 }}
+                    />
+                    <button
+                      className="btn btn-primary"
+                      style={{ width: "auto", whiteSpace: "nowrap" }}
+                      disabled={sendingReplyId === t.query_id || !(adminReplyDrafts[t.query_id] || "").trim()}
+                      onClick={() => sendAdminReply(t.query_id)}
+                    >
+                      {sendingReplyId === t.query_id ? "Sending..." : "Send Reply"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

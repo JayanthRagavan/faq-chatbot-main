@@ -731,6 +731,7 @@ const FEES_TERMS = new Set([
 ]);
 
 const analyticsRecords = [];
+const queryCommunications = [];
 const seenRequestIds = new Set();
 const usersMap = new Map();
 
@@ -1044,19 +1045,57 @@ export function getUserAnalytics(userId) {
   const domCounts = new Map();
   const kwCounts = new Map();
   const unanswered = [];
-  for (const r of recs) {
+  let answeredCount = 0;
+  let lowConfCount = 0;
+  let sumConf = 0;
+  let sumRel = 0;
+  let sumFaith = 0;
+  let sumLat = 0;
+  let adminRepliesCount = 0;
+
+  const commsByQid = new Map();
+  for (const c of queryCommunications) {
+    if (c.user_id !== userId) continue;
+    if (!commsByQid.has(c.query_id)) commsByQid.set(c.query_id, []);
+    commsByQid.get(c.query_id).push(c);
+    if (c.sender_role === "Staff / Admin") adminRepliesCount++;
+  }
+
+  const enriched = recs.map((r) => {
     domCounts.set(r.domain, (domCounts.get(r.domain) || 0) + 1);
     for (const k of r.keywords) kwCounts.set(k, (kwCounts.get(k) || 0) + 1);
+    if (r.answer_status === "Answered") answeredCount++;
+    else if (r.answer_status === "Low Confidence") lowConfCount++;
     if (r.answer_status !== "Answered") unanswered.push(r);
-  }
+    sumConf += Number(r.confidence_score || 0);
+    sumRel += Number(r.answer_relevance || 0);
+    sumFaith += Number(r.faithfulness || 0);
+    sumLat += Number(r.latency_ms || 0);
+    return { ...r, communications: commsByQid.get(r.query_id) || [] };
+  });
+
+  const total = enriched.length;
   return {
     user_id: userId,
-    total_queries: recs.length,
+    total_queries: total,
+    answered_count: answeredCount,
+    low_confidence_count: lowConfCount,
     unanswered_count: unanswered.length,
+    answered_rate: total ? Number(((100 * answeredCount) / total).toFixed(1)) : 0,
+    avg_confidence: total ? Number((sumConf / total).toFixed(3)) : 0,
+    avg_relevance: total ? Number((sumRel / total).toFixed(3)) : 0,
+    avg_faithfulness: total ? Number((sumFaith / total).toFixed(3)) : 0,
+    avg_latency_ms: total ? Number((sumLat / total).toFixed(2)) : 0,
+    admin_replies_count: adminRepliesCount,
     top_domains: [...domCounts.entries()].sort((a, b) => b[1] - a[1]).map(([domain, count]) => ({ domain, count })),
+    domain_breakdown: ANALYTICS_DOMAINS.map((d) => ({
+      domain: d,
+      count: domCounts.get(d) || 0,
+      percentage: total ? Number(((100 * (domCounts.get(d) || 0)) / total).toFixed(1)) : 0,
+    })),
     top_keywords: [...kwCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([keyword, count]) => ({ keyword, count })),
     unanswered_queries: unanswered,
-    history: recs.slice(0, 100),
+    history: enriched.slice(0, 100),
   };
 }
 
@@ -1140,12 +1179,76 @@ export function getAdminKbSuggestions() {
   return [...map.values()].sort((a, b) => b.frequency - a.frequency).slice(0, 50);
 }
 
-export function markAdminKbResolved(queryId) {
+export function markAdminKbResolved(queryId, adminName = "Administrator") {
   const target = analyticsRecords.find((r) => r.query_id === queryId);
   if (!target) return;
   for (const r of analyticsRecords) {
     if (r.normalized_query === target.normalized_query) r.kb_resolved = true;
   }
+  queryCommunications.push({
+    comm_id: `comm-${Date.now()}-${queryCommunications.length + 1}`,
+    query_id: target.query_id,
+    user_id: target.user_id,
+    sender_role: "Staff / Admin",
+    sender_name: adminName,
+    message: "Verified answer added to the Knowledge Base by Admin.",
+    timestamp: new Date().toISOString().slice(0, 19).replace("T", " "),
+  });
+}
+
+export function addQueryCommunication(queryId, senderUserId, senderRole, senderName, message) {
+  const msg = String(message || "").trim();
+  if (!queryId || !msg) throw new Error("query_id and message are required.");
+  const target = analyticsRecords.find((r) => r.query_id === queryId);
+  if (!target) throw new Error("Query record not found.");
+  if (senderRole !== "Staff / Admin" && target.user_id !== senderUserId) {
+    const err = new Error("You can only communicate on your own queries.");
+    err.status = 403;
+    throw err;
+  }
+  const entry = {
+    comm_id: `comm-${Date.now()}-${queryCommunications.length + 1}`,
+    query_id: queryId,
+    user_id: target.user_id,
+    sender_role: senderRole,
+    sender_name: senderName,
+    message: msg,
+    timestamp: new Date().toISOString().slice(0, 19).replace("T", " "),
+  };
+  queryCommunications.push(entry);
+  return entry;
+}
+
+export function getQueryCommunications(userId = null) {
+  const byQid = new Map();
+  for (const c of queryCommunications) {
+    if (userId && c.user_id !== userId) continue;
+    const rec = analyticsRecords.find((r) => r.query_id === c.query_id);
+    if (!rec) continue;
+    if (!byQid.has(c.query_id)) {
+      byQid.set(c.query_id, {
+        query_id: rec.query_id,
+        user_id: rec.user_id,
+        display_name: rec.user_id,
+        original_query: rec.original_query,
+        domain: rec.domain,
+        answer_status: rec.answer_status,
+        confidence_score: rec.confidence_score,
+        manual_eval: rec.manual_eval || "",
+        kb_resolved: Boolean(rec.kb_resolved),
+        messages: [],
+        needs_admin_reply: false,
+      });
+    }
+    const thread = byQid.get(c.query_id);
+    thread.messages.push(c);
+    thread.needs_admin_reply = c.sender_role === "Student" && !Boolean(rec.kb_resolved);
+  }
+  return [...byQid.values()].sort((a, b) => {
+    const ta = a.messages[a.messages.length - 1]?.timestamp || "";
+    const tb = b.messages[b.messages.length - 1]?.timestamp || "";
+    return tb.localeCompare(ta);
+  });
 }
 
 export function buildVercelEvalPdf(summary, domains, evalMetrics, suggestions) {

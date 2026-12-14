@@ -1,5 +1,6 @@
 import path from "node:path";
 import {
+  addQueryCommunication,
   buildFallbackResponse,
   buildVercelEvalPdf,
   clearUnknownQuestions,
@@ -21,6 +22,7 @@ import {
   getAnalyticsUnanswered,
   getCachedResponse,
   getConfig,
+  getQueryCommunications,
   getSessionFromReq,
   getUnknownQuestions,
   getUserAnalytics,
@@ -124,6 +126,32 @@ export default async function handler(req, res) {
     const sess = requireAuth(req, res, false);
     if (!sess) return;
     return res.status(200).json(getUserAnalytics(sess.user_id));
+  }
+
+  // Linked Query Communications (User <-> Admin)
+  if (pathname === "/api/query/communications" && method === "GET") {
+    const sess = requireAuth(req, res, false);
+    if (!sess) return;
+    const uid = sess.role === "Staff / Admin" ? null : sess.user_id;
+    return res.status(200).json({ threads: getQueryCommunications(uid) });
+  }
+
+  if (pathname === "/api/query/communicate" && method === "POST") {
+    const sess = requireAuth(req, res, false);
+    if (!sess) return;
+    const body = parseBody(req);
+    try {
+      const comm = addQueryCommunication(
+        String(body.query_id || ""),
+        sess.user_id,
+        sess.role || "Student",
+        sess.display_name || sess.username || "User",
+        String(body.message || "")
+      );
+      return res.status(201).json(comm);
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.message });
+    }
   }
 
   // Ask
@@ -454,6 +482,7 @@ export default async function handler(req, res) {
       return res.status(200).send(pdf);
     }
     if (pathname === "/api/admin/kb/suggestions") return res.status(200).json({ suggestions: getAdminKbSuggestions() });
+    if (pathname === "/api/admin/communications") return res.status(200).json({ threads: getQueryCommunications() });
     if (pathname === "/api/admin/kb/resolve" && method === "POST") {
       const body = parseBody(req);
       const category = (body.category || "").trim();

@@ -166,6 +166,13 @@ class AppHandler(BaseHTTPRequestHandler):
                 return
             return self._send_json(200, _ANALYTICS.get_user_analytics(sess["user_id"]))
 
+        if path == "/api/query/communications":
+            sess = self._require_auth(admin_only=False)
+            if not sess:
+                return
+            uid = None if sess.get("role") == "Staff / Admin" else sess["user_id"]
+            return self._send_json(200, {"threads": _ANALYTICS.get_communications(user_id=uid)})
+
         if path == "/api/status":
             try:
                 return self._send_json(200, _status_payload(_get_engine()))
@@ -238,6 +245,8 @@ class AppHandler(BaseHTTPRequestHandler):
                 return self._send_pdf(build_evaluation_pdf(summary, domains, eval_m, sugg))
             if path == "/api/admin/kb/suggestions":
                 return self._send_json(200, {"suggestions": _ANALYTICS.get_kb_improvement_suggestions()})
+            if path == "/api/admin/communications":
+                return self._send_json(200, {"threads": _ANALYTICS.get_communications()})
 
         # Serve built React app from frontend/dist
         if os.path.isdir(FRONTEND_DIST):
@@ -297,13 +306,32 @@ class AppHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self._send_json(400, {"error": str(exc)})
 
+        if path == "/api/query/communicate":
+            sess = self._require_auth(admin_only=False)
+            if not sess:
+                return
+            try:
+                comm = _ANALYTICS.add_communication(
+                    str(data.get("query_id", "")),
+                    sess["user_id"],
+                    sess.get("role", "Student"),
+                    sess.get("display_name") or sess.get("username") or "User",
+                    str(data.get("message", "")),
+                )
+                return self._send_json(201, comm)
+            except PermissionError as exc:
+                return self._send_json(403, {"error": str(exc)})
+            except ValueError as exc:
+                return self._send_json(400, {"error": str(exc)})
+
         if path == "/api/admin/kb/resolve":
             if not self._require_auth(admin_only=True):
                 return
+            sess = self._current_session() or {}
             try:
                 new_id = add_faq(DEFAULT_CSV, data.get("category", ""), data.get("question", ""), data.get("answer", ""))
                 if data.get("query_id"):
-                    _ANALYTICS.mark_kb_resolved(str(data["query_id"]))
+                    _ANALYTICS.mark_kb_resolved(str(data["query_id"]), admin_name=sess.get("display_name", "Administrator"))
                 _get_engine(force_reload=True)
                 return self._send_json(201, {"id": new_id})
             except (ValueError, FileNotFoundError) as exc:

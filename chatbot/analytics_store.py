@@ -198,6 +198,19 @@ class AnalyticsStore:
                 CREATE INDEX IF NOT EXISTS idx_qk_domain_kw ON query_keywords(domain, keyword);
                 CREATE INDEX IF NOT EXISTS idx_qk_kw ON query_keywords(keyword);
                 CREATE INDEX IF NOT EXISTS idx_qk_ts ON query_keywords(timestamp);
+
+                CREATE TABLE IF NOT EXISTS query_communications (
+                    comm_id TEXT PRIMARY KEY,
+                    query_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    sender_role TEXT NOT NULL,
+                    sender_name TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    timestamp TEXT NOT NULL,
+                    FOREIGN KEY(query_id) REFERENCES query_analytics(query_id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_qc_query ON query_communications(query_id);
+                CREATE INDEX IF NOT EXISTS idx_qc_user ON query_communications(user_id);
                 """
             )
             # Safe migrations for pre-existing DBs
@@ -636,12 +649,42 @@ class AnalyticsStore:
                 """,
                 (user_id,),
             ).fetchall()
+            comm_rows = conn.execute(
+                """
+                SELECT comm_id, query_id, user_id, sender_role, sender_name, message, timestamp
+                FROM query_communications
+                WHERE user_id = ?
+                ORDER BY timestamp ASC
+                """,
+                (user_id,),
+            ).fetchall()
+
+        comms_by_qid: dict[str, list[dict[str, Any]]] = {}
+        admin_replies_count = 0
+        for c in comm_rows:
+            entry = {
+                "comm_id": c["comm_id"],
+                "query_id": c["query_id"],
+                "sender_role": c["sender_role"],
+                "sender_name": c["sender_name"],
+                "message": c["message"],
+                "timestamp": c["timestamp"],
+            }
+            comms_by_qid.setdefault(c["query_id"], []).append(entry)
+            if c["sender_role"] == "Staff / Admin":
+                admin_replies_count += 1
 
         dom_counts: dict[str, int] = {}
         unanswered = []
         history = []
+        answered_count = 0
+        low_conf_count = 0
         for r in rows:
             dom_counts[r["domain"]] = dom_counts.get(r["domain"], 0) + 1
+            if r["answer_status"] == "Answered":
+                answered_count += 1
+            elif r["answer_status"] == "Low Confidence":
+                low_conf_count += 1
             item = {
                 "query_id": r["query_id"],
                 "original_query": r["original_query"],
@@ -652,20 +695,44 @@ class AnalyticsStore:
                 "confidence_score": r["confidence_score"],
                 "answer_status": r["answer_status"],
                 "latency_ms": r["latency_ms"],
+                "answer_relevance": r["answer_relevance"],
+                "faithfulness": r["faithfulness"],
+                "manual_eval": r["manual_eval"] or "",
+                "eval_notes": r["eval_notes"] or "",
+                "kb_resolved": bool(r["kb_resolved"]),
+                "communications": comms_by_qid.get(r["query_id"], []),
             }
             history.append(item)
             if r["answer_status"] != "Answered":
                 unanswered.append(item)
 
+        total = len(history)
         top_domains = [
             {"domain": d, "count": c}
             for d, c in sorted(dom_counts.items(), key=lambda x: x[1], reverse=True)
         ]
+        domain_breakdown = [
+            {
+                "domain": d,
+                "count": dom_counts.get(d, 0),
+                "percentage": round(100.0 * dom_counts.get(d, 0) / total, 1) if total > 0 else 0.0,
+            }
+            for d in DOMAINS
+        ]
         return {
             "user_id": user_id,
-            "total_queries": len(history),
+            "total_queries": total,
+            "answered_count": answered_count,
+            "low_confidence_count": low_conf_count,
             "unanswered_count": len(unanswered),
+            "answered_rate": round(100.0 * answered_count / total, 1) if total > 0 else 0.0,
+            "avg_confidence": round(sum(float(r["confidence_score"] or 0.0) for r in rows) / total, 3) if total else 0.0,
+            "avg_relevance": round(sum(float(r["answer_relevance"] or 0.0) for r in rows) / total, 3) if total else 0.0,
+            "avg_faithfulness": round(sum(float(r["faithfulness"] or 0.0) for r in rows) / total, 3) if total else 0.0,
+            "avg_latency_ms": round(sum(float(r["latency_ms"] or 0.0) for r in rows) / total, 2) if total else 0.0,
+            "admin_replies_count": admin_replies_count,
             "top_domains": top_domains,
+            "domain_breakdown": domain_breakdown,
             "top_keywords": [{"keyword": r["keyword"], "count": int(r["count"])} for r in kw_rows],
             "unanswered_queries": unanswered,
             "history": history[:100],
@@ -809,11 +876,130 @@ class AnalyticsStore:
             for r in rows
         ]
 
-    def mark_kb_resolved(self, query_id: str) -> None:
+    def mark_kb_resolved(self, query_id: str, admin_name: str = "Administrator") -> None:
         with self._connect() as conn:
-            row = conn.execute("SELECT normalized_query FROM query_analytics WHERE query_id = ?", (query_id,)).fetchone()
+            row = conn.execute(
+                "SELECT query_id, user_id, normalized_query FROM query_analytics WHERE query_id = ?",
+                (query_id,),
+            ).fetchone()
             if row:
                 conn.execute(
                     "UPDATE query_analytics SET kb_resolved = 1 WHERE normalized_query = ?",
                     (row["normalized_query"],),
                 )
+                now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                conn.execute(
+                    """
+                    INSERT INTO query_communications (comm_id, query_id, user_id, sender_role, sender_name, message, timestamp)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(uuid.uuid4()),
+                        row["query_id"],
+                        row["user_id"],
+                        "Staff / Admin",
+                        admin_name,
+                        "Verified answer added to the Knowledge Base by Admin.",
+                        now,
+                    ),
+                )
+
+    def add_communication(
+        self,
+        query_id: str,
+        sender_user_id: str,
+        sender_role: str,
+        sender_name: str,
+        message: str,
+    ) -> dict[str, Any]:
+        msg = (message or "").strip()
+        if not query_id or not msg:
+            raise ValueError("query_id and message are required.")
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT query_id, user_id FROM query_analytics WHERE query_id = ?",
+                (query_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Query record not found.")
+            if sender_role != "Staff / Admin" and row["user_id"] != sender_user_id:
+                raise PermissionError("You can only communicate on your own queries.")
+            comm_id = str(uuid.uuid4())
+            ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            conn.execute(
+                """
+                INSERT INTO query_communications (comm_id, query_id, user_id, sender_role, sender_name, message, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (comm_id, query_id, row["user_id"], sender_role, sender_name, msg, ts),
+            )
+        return {
+            "comm_id": comm_id,
+            "query_id": query_id,
+            "user_id": row["user_id"],
+            "sender_role": sender_role,
+            "sender_name": sender_name,
+            "message": msg,
+            "timestamp": ts,
+        }
+
+    def get_communications(self, user_id: str | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if user_id:
+                comm_rows = conn.execute(
+                    """
+                    SELECT qc.*, qa.original_query, qa.domain, qa.answer_status, qa.confidence_score,
+                           qa.manual_eval, qa.kb_resolved, COALESCE(u.display_name, qa.user_id) AS display_name
+                    FROM query_communications qc
+                    JOIN query_analytics qa ON qc.query_id = qa.query_id
+                    LEFT JOIN users u ON qa.user_id = u.user_id
+                    WHERE qc.user_id = ?
+                    ORDER BY qc.timestamp ASC
+                    """,
+                    (user_id,),
+                ).fetchall()
+            else:
+                comm_rows = conn.execute(
+                    """
+                    SELECT qc.*, qa.original_query, qa.domain, qa.answer_status, qa.confidence_score,
+                           qa.manual_eval, qa.kb_resolved, COALESCE(u.display_name, qa.user_id) AS display_name
+                    FROM query_communications qc
+                    JOIN query_analytics qa ON qc.query_id = qa.query_id
+                    LEFT JOIN users u ON qa.user_id = u.user_id
+                    ORDER BY qc.timestamp ASC
+                    """
+                ).fetchall()
+
+        threads: dict[str, dict[str, Any]] = {}
+        for r in comm_rows:
+            qid = r["query_id"]
+            if qid not in threads:
+                threads[qid] = {
+                    "query_id": qid,
+                    "user_id": r["user_id"],
+                    "display_name": r["display_name"],
+                    "original_query": r["original_query"],
+                    "domain": r["domain"],
+                    "answer_status": r["answer_status"],
+                    "confidence_score": r["confidence_score"],
+                    "manual_eval": r["manual_eval"] or "",
+                    "kb_resolved": bool(r["kb_resolved"]),
+                    "messages": [],
+                    "needs_admin_reply": False,
+                }
+            threads[qid]["messages"].append(
+                {
+                    "comm_id": r["comm_id"],
+                    "sender_role": r["sender_role"],
+                    "sender_name": r["sender_name"],
+                    "message": r["message"],
+                    "timestamp": r["timestamp"],
+                }
+            )
+            threads[qid]["needs_admin_reply"] = r["sender_role"] == "Student" and not bool(r["kb_resolved"])
+
+        return sorted(
+            threads.values(),
+            key=lambda t: t["messages"][-1]["timestamp"] if t["messages"] else "",
+            reverse=True,
+        )
