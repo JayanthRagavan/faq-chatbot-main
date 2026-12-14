@@ -1,4 +1,4 @@
-# Vidhya AI – Intelligent College Helpdesk Assistant
+# SANA AI – Intelligent College Helpdesk Assistant
 **Complete Technical Documentation (Open-Source & Cost-Free Edition)**
 
 ---
@@ -29,7 +29,7 @@
 ## 1. Project Overview
 
 ### 1.1 Introduction
-**Vidhya AI – Intelligent College Helpdesk Assistant** is an automated, open-source question-answering and analytics platform built using **Python, Pandas, NLTK, Scikit-learn, Sentence Transformers, SQLite, and React (Vite + Recharts)**. It runs completely locally without requiring any paid LLM APIs.
+**SANA AI – Intelligent College Helpdesk Assistant** is an automated, open-source question-answering and analytics platform built using **Python, Pandas, NLTK, Scikit-learn, Sentence Transformers, SQLite, and React (Vite + Recharts)**. It runs completely locally without requiring any paid LLM APIs.
 
 ### 1.2 Problem Statement
 Colleges receive hundreds of repetitive student queries daily across **Admissions, Academics, Placements, Scholarships, Examinations, Campus Facilities, and Fees & Payments**. Manual helpdesk handling creates response delays, while naive keyword-matching bots fail on paraphrased questions, spelling mistakes, and out-of-scope requests.
@@ -61,7 +61,7 @@ flowchart TB
     Engine --> CSV["data/faqs.csv + data/smu_faqs_preprocessed.csv"]
     Store --> DB["logs/query_analytics.db (SQLite)"]
 ```
-*Figure 1: High-level system architecture of Vidhya AI.*
+*Figure 1: High-level system architecture of SANA AI.*
 
 *(Detailed workflow diagrams for all 6 subsystems are in `documentation/Architecture.md`.)*
 
@@ -231,7 +231,7 @@ The repository includes `vercel.json` and `api/index.js` for single-project depl
 
 ## 16. Conclusion
 
-**Vidhya AI** successfully delivers an intelligent, cost-free College Helpdesk Assistant that satisfies all assignment requirements, achieves **91.7% decision accuracy** with **100% out-of-scope refusal** and **23.21 ms** average cold latency, and provides a full role-based Admin Analytics and RAG Evaluation portal.
+**SANA AI** successfully delivers an intelligent, cost-free College Helpdesk Assistant that satisfies all assignment requirements, achieves **91.7% decision accuracy** with **100% out-of-scope refusal** and **23.21 ms** average cold latency, and provides a full role-based Admin Analytics and RAG Evaluation portal.
 
 ---
 

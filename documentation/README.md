@@ -1,6 +1,6 @@
-# Vidhya AI – Intelligent College Helpdesk Assistant
+# SANA AI – Intelligent College Helpdesk Assistant
 
-**Vidhya AI** is a cost-free, open-source College Helpdesk Chatbot built with **Python, Pandas, NLTK, Scikit-learn, Sentence Transformers, SQLite, and React (Vite + Recharts)**. It answers student queries across **Admissions, Academics, Placements, Scholarships, Examinations, Campus Facilities, and Fees & Payments**, understands paraphrased and misspelled questions, returns the top-3 related questions, and refuses out-of-scope queries reliably.
+**SANA AI** is a cost-free, open-source College Helpdesk Chatbot built with **Python, Pandas, NLTK, Scikit-learn, Sentence Transformers, SQLite, and React (Vite + Recharts)**. It answers student queries across **Admissions, Academics, Placements, Scholarships, Examinations, Campus Facilities, and Fees & Payments**, understands paraphrased and misspelled questions, returns the top-3 related questions, and refuses out-of-scope queries reliably.
 
 ---
 

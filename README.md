@@ -1,4 +1,4 @@
-# 🎓 College Helpdesk Assistant (FAQ Chatbot)
+# 🎓 SANA AI – College Helpdesk Assistant (FAQ Chatbot)
 
 ![Demo](docs/screenshot.png)
 

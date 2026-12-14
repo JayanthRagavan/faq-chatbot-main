@@ -1,6 +1,6 @@
 # System Architecture & Technical Workflows
 
-This document details the architecture and core processing workflows of **Vidhya AI – Intelligent College Helpdesk Assistant**.
+This document details the architecture and core processing workflows of **SANA AI – Intelligent College Helpdesk Assistant**.
 
 ---
 

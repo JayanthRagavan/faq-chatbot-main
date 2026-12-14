@@ -1151,7 +1151,7 @@ export function markAdminKbResolved(queryId) {
 export function buildVercelEvalPdf(summary, domains, evalMetrics, suggestions) {
   const esc = (s) => String(s || "").replace(/[^\x20-\x7e]/g, "?").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
   const lines = [
-    "Vidhya AI - College Helpdesk RAG Evaluation Report",
+    "SANA AI - College Helpdesk RAG Evaluation Report",
     `Generated: ${new Date().toISOString().slice(0, 19).replace("T", " ")}`,
     "--------------------------------------------------------------------------",
     `Total Queries: ${evalMetrics.total_queries} | Answered Rate: ${evalMetrics.answered_rate}%`,

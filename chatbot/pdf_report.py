@@ -19,7 +19,7 @@ def build_evaluation_pdf(
 ) -> bytes:
     """Build a valid multi-line PDF report summarizing RAG analytics & evaluation."""
     lines: list[str] = [
-        "Vidhya AI - College Helpdesk RAG Evaluation Report",
+        "SANA AI - College Helpdesk RAG Evaluation Report",
         f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
         "-" * 74,
         "1. OVERALL ANALYTICS & RAG METRICS",

@@ -710,7 +710,7 @@ export default function App() {
       {/* Main Content */}
       <main className="main">
         <section className="hero">
-          <h1>🎓 College Helpdesk Assistant</h1>
+          <h1>🎓 SANA AI – College Helpdesk Assistant</h1>
           <p>Instant answers on admissions, academics, placements, scholarships, exams &amp; campus life.</p>
           <div className="pills">
             <span className="pill">
