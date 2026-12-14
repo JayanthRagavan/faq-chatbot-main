@@ -7,6 +7,7 @@
     }
   },
   "rewrites": [
+    { "source": "/api/admin/evaluation/report.pdf", "destination": "/api/admin/evaluation/report" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]

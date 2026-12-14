@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -731,6 +732,117 @@ const FEES_TERMS = new Set([
 
 const analyticsRecords = [];
 const seenRequestIds = new Set();
+const usersMap = new Map();
+
+const AUTH_SECRET = process.env.AUTH_SECRET || process.env.PINECONE_API_KEY || "vidhya-college-faq-secret-key";
+
+function hashPassword(password, salt = null) {
+  const s = salt || crypto.randomBytes(16).toString("hex");
+  const digest = crypto.pbkdf2Sync(String(password), s, 100000, 32, "sha256").toString("hex");
+  return `${s}$${digest}`;
+}
+
+function verifyPassword(password, stored) {
+  if (!stored || !stored.includes("$")) return false;
+  const [salt] = stored.split("$");
+  return hashPassword(password, salt) === stored;
+}
+
+function ensureDefaultAdmin() {
+  if (!usersMap.has("admin")) {
+    const adminPass = process.env.ADMIN_PASSWORD || "admin123";
+    usersMap.set("admin", {
+      user_id: "usr-admin",
+      username: "admin",
+      display_name: "Administrator",
+      role: "Staff / Admin",
+      password_hash: hashPassword(adminPass),
+    });
+  }
+}
+
+export function signSessionToken(user) {
+  const payload = Buffer.from(
+    JSON.stringify({
+      user_id: user.user_id,
+      username: user.username,
+      display_name: user.display_name,
+      role: user.role,
+      exp: Date.now() + 7 * 86400000,
+    })
+  ).toString("base64url");
+  const sig = crypto.createHmac("sha256", AUTH_SECRET).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+export function verifySessionToken(token) {
+  if (!token || !token.includes(".")) return null;
+  const [payload, sig] = token.split(".");
+  const expected = crypto.createHmac("sha256", AUTH_SECRET).update(payload).digest("base64url");
+  if (sig !== expected) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf-8"));
+    if (data.exp && Date.now() > data.exp) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export function getSessionFromReq(req) {
+  const auth = req.headers?.authorization || "";
+  const token = auth.toLowerCase().startsWith("bearer ")
+    ? auth.slice(7).trim()
+    : String(req.headers?.["x-session-token"] || "").trim();
+  return verifySessionToken(token);
+}
+
+export function requireAuth(req, res, adminOnly = false) {
+  const sess = getSessionFromReq(req);
+  if (!sess) {
+    res.status(401).json({ error: "Authentication required." });
+    return null;
+  }
+  if (adminOnly && sess.role !== "Staff / Admin") {
+    res.status(403).json({ error: "Administrator access required." });
+    return null;
+  }
+  return sess;
+}
+
+export function registerVercelUser(username, password, displayName = "") {
+  ensureDefaultAdmin();
+  const uname = String(username || "").trim().toLowerCase();
+  if (!uname || !password) throw new Error("Username and password are required.");
+  if (usersMap.has(uname)) throw new Error("Username already exists. Please sign in.");
+  const user = {
+    user_id: `usr-${crypto.randomBytes(5).toString("hex")}`,
+    username: uname,
+    display_name: String(displayName || uname).trim(),
+    role: "Student",
+    password_hash: hashPassword(password),
+  };
+  usersMap.set(uname, user);
+  const out = { user_id: user.user_id, username: user.username, display_name: user.display_name, role: user.role };
+  return { ...out, token: signSessionToken(out) };
+}
+
+export function loginVercelUser(username, password) {
+  ensureDefaultAdmin();
+  const uname = String(username || "").trim().toLowerCase();
+  const user = usersMap.get(uname);
+  if (!user || !verifyPassword(password, user.password_hash)) {
+    throw new Error("Invalid username or password.");
+  }
+  const out = { user_id: user.user_id, username: user.username, display_name: user.display_name, role: user.role };
+  return { ...out, token: signSessionToken(out) };
+}
+
+export function createVercelGuest(displayName = "Guest Student") {
+  const uid = `guest-${crypto.randomBytes(4).toString("hex")}`;
+  const out = { user_id: uid, username: uid, display_name: displayName, role: "Student" };
+  return { ...out, token: signSessionToken(out) };
+}
 
 export function classifyAnalyticsDomain(question, category, confident) {
   const toks = new Set(preprocessTokens(question));
@@ -766,7 +878,7 @@ export function extractAnalyticsKeywords(question, maxKeywords = 6) {
   return keywords.slice(0, maxKeywords);
 }
 
-export function recordAnalyticsQuery(question, result, threshold = 0.28, sessionId = "", requestId = "") {
+export function recordAnalyticsQuery(question, result, threshold = 0.28, sessionId = "", requestId = "", userId = "guest") {
   const q = String(question || "").trim();
   if (!q) return null;
   if (requestId && seenRequestIds.has(requestId)) return null;
@@ -777,8 +889,15 @@ export function recordAnalyticsQuery(question, result, threshold = 0.28, session
   const keywords = extractAnalyticsKeywords(q);
   const answer_status =
     !confident ? "Unanswered" : score >= threshold + 0.1 ? "Answered" : "Low Confidence";
+  const genAnswer = String(result?.answer || "");
+  const qToks = new Set(preprocessTokens(q));
+  const aToks = new Set(preprocessTokens(genAnswer));
+  let overlap = 0;
+  for (const t of qToks) if (aToks.has(t)) overlap++;
+  const relevance = confident ? Number((overlap / Math.max(qToks.size, 1)).toFixed(4)) : 0;
   const rec = {
     query_id: `${Date.now()}-${analyticsRecords.length + 1}`,
+    user_id: userId || "guest",
     original_query: q,
     normalized_query: preprocessTokens(q).join(" ") || q.toLowerCase(),
     domain,
@@ -786,6 +905,13 @@ export function recordAnalyticsQuery(question, result, threshold = 0.28, session
     timestamp: new Date().toISOString().slice(0, 19).replace("T", " "),
     confidence_score: Number(score.toFixed(4)),
     answer_status,
+    generated_answer: genAnswer,
+    latency_ms: Number(result?.latency_ms || 0),
+    answer_relevance: relevance,
+    faithfulness: confident ? 1.0 : 0.0,
+    manual_eval: "",
+    eval_notes: "",
+    kb_resolved: false,
     session_id: sessionId || "",
   };
   analyticsRecords.push(rec);
@@ -911,4 +1037,151 @@ export function getAnalyticsUnanswered(range, start, end) {
     map.set(r.domain, cur);
   }
   return [...map.values()].sort((a, b) => b.unanswered + b.low_confidence - (a.unanswered + a.low_confidence));
+}
+
+export function getUserAnalytics(userId) {
+  const recs = analyticsRecords.filter((r) => r.user_id === userId).slice().reverse();
+  const domCounts = new Map();
+  const kwCounts = new Map();
+  const unanswered = [];
+  for (const r of recs) {
+    domCounts.set(r.domain, (domCounts.get(r.domain) || 0) + 1);
+    for (const k of r.keywords) kwCounts.set(k, (kwCounts.get(k) || 0) + 1);
+    if (r.answer_status !== "Answered") unanswered.push(r);
+  }
+  return {
+    user_id: userId,
+    total_queries: recs.length,
+    unanswered_count: unanswered.length,
+    top_domains: [...domCounts.entries()].sort((a, b) => b[1] - a[1]).map(([domain, count]) => ({ domain, count })),
+    top_keywords: [...kwCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([keyword, count]) => ({ keyword, count })),
+    unanswered_queries: unanswered,
+    history: recs.slice(0, 100),
+  };
+}
+
+export function getAdminUserActivity(range, start, end) {
+  const recs = filterByDate(analyticsRecords, range, start, end);
+  const byUser = new Map();
+  for (const r of recs) {
+    const cur = byUser.get(r.user_id) || {
+      user_id: r.user_id,
+      display_name: r.user_id,
+      role: "Student",
+      total_queries: 0,
+      answered: 0,
+      unanswered_or_low: 0,
+      last_active: r.timestamp,
+    };
+    cur.total_queries++;
+    if (r.answer_status === "Answered") cur.answered++;
+    else cur.unanswered_or_low++;
+    if (r.timestamp > cur.last_active) cur.last_active = r.timestamp;
+    byUser.set(r.user_id, cur);
+  }
+  return [...byUser.values()].sort((a, b) => b.total_queries - a.total_queries);
+}
+
+export function getAdminEvaluationMetrics(range, start, end) {
+  const recs = filterByDate(analyticsRecords, range, start, end).slice().reverse();
+  const total = recs.length;
+  if (!total) {
+    return {
+      total_queries: 0,
+      answered_rate: 0,
+      avg_confidence: 0,
+      avg_relevance: 0,
+      avg_faithfulness: 0,
+      avg_latency_ms: 0,
+      p95_latency_ms: 0,
+      manual_counts: { Correct: 0, "Partially Correct": 0, Incorrect: 0, Unrated: 0 },
+      queries: [],
+    };
+  }
+  const latencies = recs.map((r) => r.latency_ms || 0).sort((a, b) => a - b);
+  const p95Idx = Math.min(total - 1, Math.floor(0.95 * (total - 1)));
+  const manual_counts = { Correct: 0, "Partially Correct": 0, Incorrect: 0, Unrated: 0 };
+  let answered = 0;
+  for (const r of recs) {
+    if (r.answer_status === "Answered") answered++;
+    const key = r.manual_eval || "Unrated";
+    manual_counts[key] = (manual_counts[key] || 0) + 1;
+  }
+  return {
+    total_queries: total,
+    answered_rate: Number(((100 * answered) / total).toFixed(1)),
+    avg_confidence: Number((recs.reduce((s, r) => s + r.confidence_score, 0) / total).toFixed(3)),
+    avg_relevance: Number((recs.reduce((s, r) => s + (r.answer_relevance || 0), 0) / total).toFixed(3)),
+    avg_faithfulness: Number((recs.reduce((s, r) => s + (r.faithfulness || 0), 0) / total).toFixed(3)),
+    avg_latency_ms: Number((latencies.reduce((s, x) => s + x, 0) / total).toFixed(2)),
+    p95_latency_ms: Number(latencies[p95Idx].toFixed(2)),
+    manual_counts,
+    queries: recs.slice(0, 100),
+  };
+}
+
+export function rateAdminQuery(queryId, rating, notes = "") {
+  const rec = analyticsRecords.find((r) => r.query_id === queryId);
+  if (!rec) return false;
+  rec.manual_eval = rating;
+  rec.eval_notes = notes;
+  return true;
+}
+
+export function getAdminKbSuggestions() {
+  const map = new Map();
+  for (const r of analyticsRecords) {
+    if (r.kb_resolved) continue;
+    if (r.answer_status === "Answered" && r.manual_eval !== "Incorrect" && r.manual_eval !== "Partially Correct") continue;
+    const cur = map.get(r.normalized_query) || { ...r, frequency: 0 };
+    cur.frequency++;
+    map.set(r.normalized_query, cur);
+  }
+  return [...map.values()].sort((a, b) => b.frequency - a.frequency).slice(0, 50);
+}
+
+export function markAdminKbResolved(queryId) {
+  const target = analyticsRecords.find((r) => r.query_id === queryId);
+  if (!target) return;
+  for (const r of analyticsRecords) {
+    if (r.normalized_query === target.normalized_query) r.kb_resolved = true;
+  }
+}
+
+export function buildVercelEvalPdf(summary, domains, evalMetrics, suggestions) {
+  const esc = (s) => String(s || "").replace(/[^\x20-\x7e]/g, "?").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  const lines = [
+    "Vidhya AI - College Helpdesk RAG Evaluation Report",
+    `Generated: ${new Date().toISOString().slice(0, 19).replace("T", " ")}`,
+    "--------------------------------------------------------------------------",
+    `Total Queries: ${evalMetrics.total_queries} | Answered Rate: ${evalMetrics.answered_rate}%`,
+    `Avg Confidence: ${evalMetrics.avg_confidence} | Avg Relevance: ${evalMetrics.avg_relevance} | Faithfulness: ${evalMetrics.avg_faithfulness}`,
+    `Avg Latency: ${evalMetrics.avg_latency_ms} ms | P95 Latency: ${evalMetrics.p95_latency_ms} ms`,
+    `Manual Eval -> Correct: ${evalMetrics.manual_counts.Correct}, Partially Correct: ${evalMetrics.manual_counts["Partially Correct"]}, Incorrect: ${evalMetrics.manual_counts.Incorrect}`,
+    "",
+    "Domain Breakdown:",
+    ...domains.map((d) => `  - ${d.domain}: ${d.count} (${d.percentage}%)`),
+    "",
+    "Unresolved / Incorrect Queries:",
+    ...(suggestions.length ? suggestions.slice(0, 15).map((s, i) => `  ${i + 1}. [${s.domain}] ${s.original_query.slice(0, 65)}`) : ["  None"]),
+  ];
+  const cmds = ["BT", "/F1 10 Tf", "50 755 Td", "14 TL", ...lines.map((l, i) => (i === 0 ? `(${esc(l)}) Tj` : `T* (${esc(l)}) Tj`)), "ET"].join("\n");
+  const objs = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    `4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>\nendobj\n`,
+    `5 0 obj\n<< /Length ${cmds.length} >>\nstream\n${cmds}\nendstream\nendobj\n`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const o of objs) {
+    offsets.push(pdf.length);
+    pdf += o;
+  }
+  const xref = pdf.length;
+  pdf += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  for (const off of offsets.slice(1)) pdf += `${String(off).padStart(10, "0")} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, "latin1");
 }

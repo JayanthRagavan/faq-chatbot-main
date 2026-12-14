@@ -6,6 +6,7 @@ import {
   generateGeminiRag,
   getCachedResponse,
   getConfig,
+  getSessionFromReq,
   handleGreeting,
   isGreeting,
   loadLocalCsvFaqs,
@@ -29,11 +30,13 @@ export default async function handler(req, res) {
   const history = Array.isArray(body.history) ? body.history : null;
   const sessionId = String(body.session_id || "");
   const requestId = String(body.request_id || "");
+  const sess = getSessionFromReq(req);
+  const userId = sess?.user_id || String(body.user_id || "guest");
   const { pineconeApiKey, pineconeIndex, geminiApiKey } = getConfig(body);
 
   if (isGreeting(question)) {
     const greetingRes = await handleGreeting(question, geminiApiKey);
-    recordAnalyticsQuery(question, greetingRes, threshold, sessionId, requestId);
+    recordAnalyticsQuery(question, greetingRes, threshold, sessionId, requestId, userId);
     return res.status(200).json({ ...greetingRes, cache_hit: false, latency_ms: Date.now() - tStart });
   }
 
@@ -48,8 +51,9 @@ export default async function handler(req, res) {
     if (!history) {
       const cached = getCachedResponse(cacheKey);
       if (cached) {
-        recordAnalyticsQuery(question, cached, threshold, sessionId, requestId);
-        return res.status(200).json({ ...cached, cache_hit: true, latency_ms: Date.now() - tStart });
+        const cachedOut = { ...cached, cache_hit: true, latency_ms: Date.now() - tStart };
+        recordAnalyticsQuery(question, cachedOut, threshold, sessionId, requestId, userId);
+        return res.status(200).json(cachedOut);
       }
     }
 
@@ -136,7 +140,7 @@ export default async function handler(req, res) {
       fb.corrections = corrections;
       fb.cache_hit = false;
       fb.latency_ms = Date.now() - tStart;
-      recordAnalyticsQuery(question, fb, threshold, sessionId, requestId);
+      recordAnalyticsQuery(question, fb, threshold, sessionId, requestId, userId);
       return res.status(200).json(fb);
     }
 
@@ -173,7 +177,7 @@ export default async function handler(req, res) {
     if (!history) {
       setCachedResponse(cacheKey, payload);
     }
-    recordAnalyticsQuery(question, payload, threshold, sessionId, requestId);
+    recordAnalyticsQuery(question, payload, threshold, sessionId, requestId, userId);
     return res.status(200).json(payload);
   } catch (err) {
     return res.status(500).json({ error: err.message || "Query failed" });
