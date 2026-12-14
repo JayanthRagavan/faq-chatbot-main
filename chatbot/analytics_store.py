@@ -12,9 +12,11 @@ Tracks every student query across the 8 required college helpdesk domains:
   8. Other / Unsupported Queries
 """
 
+import hashlib
 import json
 import os
 import re
+import secrets
 import sqlite3
 import uuid
 from datetime import datetime, timedelta
@@ -143,6 +145,23 @@ class AnalyticsStore:
         with self._connect() as conn:
             conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS users (
+                    user_id TEXT PRIMARY KEY,
+                    username TEXT UNIQUE NOT NULL,
+                    display_name TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE
+                );
+
                 CREATE TABLE IF NOT EXISTS query_analytics (
                     query_id TEXT PRIMARY KEY,
                     original_query TEXT NOT NULL,
@@ -153,7 +172,15 @@ class AnalyticsStore:
                     confidence_score REAL NOT NULL,
                     answer_status TEXT NOT NULL,
                     session_id TEXT DEFAULT '',
-                    request_id TEXT DEFAULT ''
+                    request_id TEXT DEFAULT '',
+                    user_id TEXT DEFAULT 'guest',
+                    generated_answer TEXT DEFAULT '',
+                    latency_ms REAL DEFAULT 0.0,
+                    answer_relevance REAL DEFAULT 0.0,
+                    faithfulness REAL DEFAULT 1.0,
+                    manual_eval TEXT DEFAULT '',
+                    eval_notes TEXT DEFAULT '',
+                    kb_resolved INTEGER DEFAULT 0
                 );
                 CREATE INDEX IF NOT EXISTS idx_qa_domain ON query_analytics(domain);
                 CREATE INDEX IF NOT EXISTS idx_qa_timestamp ON query_analytics(timestamp);
@@ -173,6 +200,111 @@ class AnalyticsStore:
                 CREATE INDEX IF NOT EXISTS idx_qk_ts ON query_keywords(timestamp);
                 """
             )
+            # Safe migrations for pre-existing DBs
+            existing_cols = {r["name"] for r in conn.execute("PRAGMA table_info(query_analytics)").fetchall()}
+            migrations = {
+                "user_id": "TEXT DEFAULT 'guest'",
+                "generated_answer": "TEXT DEFAULT ''",
+                "latency_ms": "REAL DEFAULT 0.0",
+                "answer_relevance": "REAL DEFAULT 0.0",
+                "faithfulness": "REAL DEFAULT 1.0",
+                "manual_eval": "TEXT DEFAULT ''",
+                "eval_notes": "TEXT DEFAULT ''",
+                "kb_resolved": "INTEGER DEFAULT 0",
+            }
+            for col, ddl in migrations.items():
+                if col not in existing_cols:
+                    conn.execute(f"ALTER TABLE query_analytics ADD COLUMN {col} {ddl}")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_qa_user ON query_analytics(user_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_qa_eval ON query_analytics(manual_eval)")
+
+            # Ensure default Staff / Admin account exists
+            if not conn.execute("SELECT 1 FROM users WHERE username = 'admin'").fetchone():
+                self._create_user_conn(conn, "admin", "Administrator", "Staff / Admin", "admin123")
+
+    @staticmethod
+    def _hash_password(password: str, salt: str | None = None) -> str:
+        salt = salt or secrets.token_hex(16)
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+        return f"{salt}${digest}"
+
+    @classmethod
+    def _verify_password(cls, password: str, stored_hash: str) -> bool:
+        if "$" not in stored_hash:
+            return False
+        salt, _ = stored_hash.split("$", 1)
+        return secrets.compare_digest(cls._hash_password(password, salt), stored_hash)
+
+    def _create_user_conn(self, conn: sqlite3.Connection, username: str, display_name: str, role: str, password: str) -> dict[str, str]:
+        uid = f"usr-{uuid.uuid4().hex[:10]}"
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        conn.execute(
+            "INSERT INTO users (user_id, username, display_name, role, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (uid, username.strip().lower(), display_name.strip(), role, self._hash_password(password), now),
+        )
+        return {"user_id": uid, "username": username.strip().lower(), "display_name": display_name.strip(), "role": role}
+
+    def register_user(self, username: str, password: str, display_name: str = "", role: str = "Student") -> dict[str, Any]:
+        username = (username or "").strip().lower()
+        display_name = (display_name or username).strip()
+        if not username or not password:
+            raise ValueError("Username and password are required.")
+        if role not in {"Student", "Staff / Admin"}:
+            raise ValueError("Invalid role.")
+        with self._connect() as conn:
+            if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+                raise ValueError("Username already exists. Please sign in.")
+            user = self._create_user_conn(conn, username, display_name, role, password)
+            token = secrets.token_urlsafe(32)
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            conn.execute("INSERT INTO sessions (token, user_id, role, created_at) VALUES (?, ?, ?, ?)", (token, user["user_id"], role, now))
+            return {**user, "token": token}
+
+    def login_user(self, username: str, password: str) -> dict[str, Any]:
+        username = (username or "").strip().lower()
+        if not username or not password:
+            raise ValueError("Username and password are required.")
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+            if not row or not self._verify_password(password, row["password_hash"]):
+                raise ValueError("Invalid username or password.")
+            token = secrets.token_urlsafe(32)
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            conn.execute("INSERT INTO sessions (token, user_id, role, created_at) VALUES (?, ?, ?, ?)", (token, row["user_id"], row["role"], now))
+            return {
+                "user_id": row["user_id"],
+                "username": row["username"],
+                "display_name": row["display_name"],
+                "role": row["role"],
+                "token": token,
+            }
+
+    def create_guest_session(self, display_name: str = "Guest Student") -> dict[str, Any]:
+        uid = f"guest-{uuid.uuid4().hex[:8]}"
+        token = secrets.token_urlsafe(32)
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO users (user_id, username, display_name, role, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (uid, uid, display_name, "Student", "", now),
+            )
+            conn.execute("INSERT INTO sessions (token, user_id, role, created_at) VALUES (?, ?, ?, ?)", (token, uid, "Student", now))
+        return {"user_id": uid, "username": uid, "display_name": display_name, "role": "Student", "token": token}
+
+    def get_session(self, token: str) -> dict[str, Any] | None:
+        token = (token or "").strip()
+        if not token:
+            return None
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT s.token, s.user_id, s.role, u.username, u.display_name
+                FROM sessions s JOIN users u ON s.user_id = u.user_id
+                WHERE s.token = ?
+                """,
+                (token,),
+            ).fetchone()
+        return dict(row) if row else None
 
     def record_query(
         self,
@@ -182,6 +314,7 @@ class AnalyticsStore:
         session_id: str = "",
         request_id: str = "",
         timestamp: str | None = None,
+        user_id: str = "guest",
     ) -> dict[str, Any]:
         """Persist one query record and its extracted keywords (deduplicated by request_id)."""
         question = (question or "").strip()
@@ -195,6 +328,12 @@ class AnalyticsStore:
         status = determine_status(confident, score, threshold)
         query_id = str(uuid.uuid4())
         norm_q = preprocess(question) or question.lower()
+        gen_answer = str(result.get("answer") or "")
+        latency_ms = float(result.get("timings_ms", {}).get("total", result.get("latency_ms", 0.0)) or 0.0)
+        q_toks = set(preprocess(question).split())
+        a_toks = set(preprocess(gen_answer).split())
+        relevance = round(len(q_toks & a_toks) / max(len(q_toks), 1), 4) if confident else 0.0
+        faithfulness = 1.0 if confident else 0.0
 
         with self._connect() as conn:
             if request_id:
@@ -207,8 +346,9 @@ class AnalyticsStore:
             conn.execute(
                 """
                 INSERT INTO query_analytics
-                (query_id, original_query, normalized_query, domain, keywords_json, timestamp, confidence_score, answer_status, session_id, request_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (query_id, original_query, normalized_query, domain, keywords_json, timestamp, confidence_score,
+                 answer_status, session_id, request_id, user_id, generated_answer, latency_ms, answer_relevance, faithfulness)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     query_id,
@@ -221,6 +361,11 @@ class AnalyticsStore:
                     status,
                     session_id or "",
                     request_id or "",
+                    user_id or "guest",
+                    gen_answer,
+                    round(latency_ms, 2),
+                    relevance,
+                    faithfulness,
                 ),
             )
             for kw in keywords:
@@ -230,10 +375,12 @@ class AnalyticsStore:
                 )
         return {
             "query_id": query_id,
+            "user_id": user_id or "guest",
             "domain": domain,
             "keywords": keywords,
             "answer_status": status,
             "confidence_score": round(score, 4),
+            "latency_ms": round(latency_ms, 2),
             "timestamp": ts,
         }
 
@@ -468,3 +615,205 @@ class AnalyticsStore:
             for r in rows
             if (r["unanswered"] + r["low_confidence"]) > 0
         ]
+
+    # -- User-Wise Analytics (Student Portal) --------------------------------
+
+    def get_user_analytics(self, user_id: str) -> dict[str, Any]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM query_analytics WHERE user_id = ? ORDER BY timestamp DESC",
+                (user_id,),
+            ).fetchall()
+            kw_rows = conn.execute(
+                """
+                SELECT qk.keyword, COUNT(*) AS count
+                FROM query_keywords qk
+                JOIN query_analytics qa ON qk.query_id = qa.query_id
+                WHERE qa.user_id = ?
+                GROUP BY qk.keyword
+                ORDER BY count DESC
+                LIMIT 10
+                """,
+                (user_id,),
+            ).fetchall()
+
+        dom_counts: dict[str, int] = {}
+        unanswered = []
+        history = []
+        for r in rows:
+            dom_counts[r["domain"]] = dom_counts.get(r["domain"], 0) + 1
+            item = {
+                "query_id": r["query_id"],
+                "original_query": r["original_query"],
+                "generated_answer": r["generated_answer"],
+                "domain": r["domain"],
+                "keywords": json.loads(r["keywords_json"]),
+                "timestamp": r["timestamp"],
+                "confidence_score": r["confidence_score"],
+                "answer_status": r["answer_status"],
+                "latency_ms": r["latency_ms"],
+            }
+            history.append(item)
+            if r["answer_status"] != "Answered":
+                unanswered.append(item)
+
+        top_domains = [
+            {"domain": d, "count": c}
+            for d, c in sorted(dom_counts.items(), key=lambda x: x[1], reverse=True)
+        ]
+        return {
+            "user_id": user_id,
+            "total_queries": len(history),
+            "unanswered_count": len(unanswered),
+            "top_domains": top_domains,
+            "top_keywords": [{"keyword": r["keyword"], "count": int(r["count"])} for r in kw_rows],
+            "unanswered_queries": unanswered,
+            "history": history[:100],
+        }
+
+    # -- Admin User Activity & RAG Evaluation --------------------------------
+
+    def get_user_activity(self, date_range: str = "all", start_date: str | None = None, end_date: str | None = None) -> list[dict[str, Any]]:
+        where, params = self._date_clause(date_range, start_date, end_date, col="qa.timestamp")
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT qa.user_id,
+                       COALESCE(u.display_name, qa.user_id) AS display_name,
+                       COALESCE(u.role, 'Student') AS role,
+                       COUNT(*) AS total_queries,
+                       SUM(CASE WHEN qa.answer_status = 'Answered' THEN 1 ELSE 0 END) AS answered,
+                       SUM(CASE WHEN qa.answer_status != 'Answered' THEN 1 ELSE 0 END) AS unanswered_or_low,
+                       AVG(qa.confidence_score) AS avg_confidence,
+                       AVG(qa.latency_ms) AS avg_latency_ms,
+                       MAX(qa.timestamp) AS last_active
+                FROM query_analytics qa
+                LEFT JOIN users u ON qa.user_id = u.user_id
+                WHERE {where}
+                GROUP BY qa.user_id
+                ORDER BY total_queries DESC
+                """,
+                params,
+            ).fetchall()
+        return [
+            {
+                "user_id": r["user_id"],
+                "display_name": r["display_name"],
+                "role": r["role"],
+                "total_queries": int(r["total_queries"]),
+                "answered": int(r["answered"]),
+                "unanswered_or_low": int(r["unanswered_or_low"]),
+                "avg_confidence": round(float(r["avg_confidence"] or 0.0), 3),
+                "avg_latency_ms": round(float(r["avg_latency_ms"] or 0.0), 2),
+                "last_active": r["last_active"],
+            }
+            for r in rows
+        ]
+
+    def get_rag_evaluation_metrics(self, date_range: str = "all", start_date: str | None = None, end_date: str | None = None) -> dict[str, Any]:
+        where, params = self._date_clause(date_range, start_date, end_date)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM query_analytics WHERE {where} ORDER BY timestamp DESC",
+                params,
+            ).fetchall()
+        total = len(rows)
+        if total == 0:
+            return {
+                "total_queries": 0,
+                "answered_rate": 0.0,
+                "avg_confidence": 0.0,
+                "avg_relevance": 0.0,
+                "avg_faithfulness": 0.0,
+                "avg_latency_ms": 0.0,
+                "p95_latency_ms": 0.0,
+                "manual_counts": {"Correct": 0, "Partially Correct": 0, "Incorrect": 0, "Unrated": 0},
+                "queries": [],
+            }
+        latencies = sorted(float(r["latency_ms"] or 0.0) for r in rows)
+        p95_idx = min(total - 1, int(0.95 * (total - 1)))
+        manual_counts = {"Correct": 0, "Partially Correct": 0, "Incorrect": 0, "Unrated": 0}
+        answered = 0
+        queries = []
+        for r in rows:
+            if r["answer_status"] == "Answered":
+                answered += 1
+            ev_label = r["manual_eval"] or "Unrated"
+            manual_counts[ev_label] = manual_counts.get(ev_label, 0) + 1
+            queries.append(
+                {
+                    "query_id": r["query_id"],
+                    "user_id": r["user_id"],
+                    "original_query": r["original_query"],
+                    "generated_answer": r["generated_answer"],
+                    "domain": r["domain"],
+                    "confidence_score": r["confidence_score"],
+                    "answer_relevance": r["answer_relevance"],
+                    "faithfulness": r["faithfulness"],
+                    "latency_ms": r["latency_ms"],
+                    "answer_status": r["answer_status"],
+                    "manual_eval": r["manual_eval"] or "",
+                    "eval_notes": r["eval_notes"] or "",
+                    "kb_resolved": bool(r["kb_resolved"]),
+                    "timestamp": r["timestamp"],
+                }
+            )
+        return {
+            "total_queries": total,
+            "answered_rate": round(100.0 * answered / total, 1),
+            "avg_confidence": round(sum(float(r["confidence_score"] or 0.0) for r in rows) / total, 3),
+            "avg_relevance": round(sum(float(r["answer_relevance"] or 0.0) for r in rows) / total, 3),
+            "avg_faithfulness": round(sum(float(r["faithfulness"] or 0.0) for r in rows) / total, 3),
+            "avg_latency_ms": round(sum(latencies) / total, 2),
+            "p95_latency_ms": round(latencies[p95_idx], 2),
+            "manual_counts": manual_counts,
+            "queries": queries[:100],
+        }
+
+    def rate_query(self, query_id: str, rating: str, notes: str = "") -> bool:
+        if rating not in {"Correct", "Partially Correct", "Incorrect", ""}:
+            raise ValueError("rating must be Correct, Partially Correct, or Incorrect.")
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE query_analytics SET manual_eval = ?, eval_notes = ? WHERE query_id = ?",
+                (rating, (notes or "").strip(), query_id),
+            )
+            return cur.rowcount > 0
+
+    def get_kb_improvement_suggestions(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT query_id, original_query, normalized_query, domain, confidence_score,
+                       answer_status, manual_eval, timestamp,
+                       (SELECT COUNT(*) FROM query_analytics q2 WHERE q2.normalized_query = query_analytics.normalized_query) AS freq
+                FROM query_analytics
+                WHERE kb_resolved = 0
+                  AND (answer_status != 'Answered' OR manual_eval IN ('Incorrect', 'Partially Correct'))
+                GROUP BY normalized_query
+                ORDER BY freq DESC, timestamp DESC
+                LIMIT 50
+                """
+            ).fetchall()
+        return [
+            {
+                "query_id": r["query_id"],
+                "original_query": r["original_query"],
+                "domain": r["domain"],
+                "confidence_score": r["confidence_score"],
+                "answer_status": r["answer_status"],
+                "manual_eval": r["manual_eval"] or "",
+                "frequency": int(r["freq"]),
+                "timestamp": r["timestamp"],
+            }
+            for r in rows
+        ]
+
+    def mark_kb_resolved(self, query_id: str) -> None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT normalized_query FROM query_analytics WHERE query_id = ?", (query_id,)).fetchone()
+            if row:
+                conn.execute(
+                    "UPDATE query_analytics SET kb_resolved = 1 WHERE normalized_query = ?",
+                    (row["normalized_query"],),
+                )

@@ -269,3 +269,44 @@ def test_analytics_store_end_to_end(tmp_path):
     assert len(kw_top) >= 1
     kw_match = reloaded.get_keyword_queries(kw_top[0]["keyword"])
     assert kw_match["total"] >= 1
+
+
+def test_user_auth_isolation_manual_eval_and_pdf_report(tmp_path):
+    from chatbot.analytics_store import AnalyticsStore
+    from chatbot.pdf_report import build_evaluation_pdf
+
+    store = AnalyticsStore(db_path=str(tmp_path / "auth_eval.db"))
+    e = FAQEngine(method="tfidf")
+
+    # Default admin login + student registration
+    admin = store.login_user("admin", "admin123")
+    assert admin["role"] == "Staff / Admin" and store.get_session(admin["token"])["user_id"] == admin["user_id"]
+
+    stu1 = store.register_user("aarav", "pass123", display_name="Aarav", role="Student")
+    stu2 = store.register_user("riya", "pass456", display_name="Riya", role="Student")
+
+    r1 = store.record_query("What companies recruit students?", e.ask("What companies recruit students?"), user_id=stu1["user_id"])
+    r2 = store.record_query("Can you book a flight ticket for me?", e.ask("Can you book a flight ticket for me?"), user_id=stu2["user_id"])
+
+    # Student 1 only sees their own query, never Student 2's
+    u1_data = store.get_user_analytics(stu1["user_id"])
+    assert u1_data["total_queries"] == 1
+    assert u1_data["history"][0]["original_query"] == "What companies recruit students?"
+
+    # Admin user activity & manual evaluation
+    activity = store.get_user_activity()
+    assert len(activity) == 2
+    assert store.rate_query(r1["query_id"], "Correct", "Verified")
+    assert store.rate_query(r2["query_id"], "Incorrect", "OOS")
+
+    eval_m = store.get_rag_evaluation_metrics()
+    assert eval_m["manual_counts"]["Correct"] == 1
+    assert eval_m["manual_counts"]["Incorrect"] == 1
+
+    sugg = store.get_kb_improvement_suggestions()
+    assert len(sugg) == 1
+    store.mark_kb_resolved(r2["query_id"])
+    assert len(store.get_kb_improvement_suggestions()) == 0
+
+    pdf_bytes = build_evaluation_pdf(store.get_summary(), store.get_domains(), eval_m, sugg)
+    assert pdf_bytes.startswith(b"%PDF-1.4") and b"%%EOF" in pdf_bytes

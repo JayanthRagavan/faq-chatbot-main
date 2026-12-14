@@ -24,6 +24,7 @@ from chatbot.analytics_store import AnalyticsStore
 from chatbot.faq_engine import DEFAULT_CSV, DEFAULT_THRESHOLDS, SMU_CSV, UNKNOWN_LOG, FAQEngine
 from chatbot.gemini_rag import is_gemini_configured
 from chatbot.knowledge_base import add_faq, delete_faq, load_faqs, update_faq
+from chatbot.pdf_report import build_evaluation_pdf
 from chatbot.pinecone_store import DEFAULT_INDEX_NAME, is_pinecone_configured
 from evaluation.evaluate import load as load_eval_set, metrics as eval_metrics, outcome as eval_outcome, run as run_eval
 
@@ -100,8 +101,23 @@ class AppHandler(BaseHTTPRequestHandler):
     def _send_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", self._cors_origin())
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Session-Token")
         self.send_header("Vary", "Origin")
+
+    def _current_session(self) -> dict | None:
+        auth = self.headers.get("Authorization") or ""
+        token = auth[7:].strip() if auth.lower().startswith("bearer ") else (self.headers.get("X-Session-Token") or "").strip()
+        return _ANALYTICS.get_session(token) if token else None
+
+    def _require_auth(self, admin_only: bool = False) -> dict | None:
+        sess = self._current_session()
+        if not sess:
+            self._send_json(401, {"error": "Authentication required."})
+            return None
+        if admin_only and sess.get("role") != "Staff / Admin":
+            self._send_json(403, {"error": "Administrator access required."})
+            return None
+        return sess
 
     def _send_json(self, status: int, payload: dict | list) -> None:
         body = json.dumps(payload).encode("utf-8")
@@ -122,12 +138,33 @@ class AppHandler(BaseHTTPRequestHandler):
         self._send_cors_headers()
         self.end_headers()
 
+    def _send_pdf(self, pdf_bytes: bytes, filename: str = "rag_evaluation_report.pdf") -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "application/pdf")
+        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.send_header("Content-Length", str(len(pdf_bytes)))
+        self._send_cors_headers()
+        self.end_headers()
+        self.wfile.write(pdf_bytes)
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
 
         if path in {"/health", "/api/health"}:
             return self._send_json(200, {"status": "ok"})
+
+        if path == "/api/auth/me":
+            sess = self._current_session()
+            if not sess:
+                return self._send_json(401, {"error": "Not signed in."})
+            return self._send_json(200, sess)
+
+        if path == "/api/user/analytics":
+            sess = self._require_auth(admin_only=False)
+            if not sess:
+                return
+            return self._send_json(200, _ANALYTICS.get_user_analytics(sess["user_id"]))
 
         if path == "/api/status":
             try:
@@ -148,7 +185,9 @@ class AppHandler(BaseHTTPRequestHandler):
                     rows = list(csv.DictReader(f))
             return self._send_json(200, {"rows": rows})
 
-        if path.startswith("/api/admin/analytics/"):
+        if path.startswith("/api/admin/"):
+            if not self._require_auth(admin_only=True):
+                return
             qs = parse_qs(parsed.query)
             date_range = (qs.get("range") or ["all"])[0]
             start_date = (qs.get("start") or [None])[0]
@@ -158,6 +197,8 @@ class AppHandler(BaseHTTPRequestHandler):
                 return self._send_json(200, _ANALYTICS.get_summary(date_range, start_date, end_date))
             if path == "/api/admin/analytics/domains":
                 return self._send_json(200, {"domains": _ANALYTICS.get_domains(date_range, start_date, end_date)})
+            if path == "/api/admin/analytics/users":
+                return self._send_json(200, {"users": _ANALYTICS.get_user_activity(date_range, start_date, end_date)})
             if path.startswith("/api/admin/analytics/domain/"):
                 domain = unquote(path[len("/api/admin/analytics/domain/"):])
                 sort_by = (qs.get("sort") or ["recent"])[0]
@@ -187,6 +228,16 @@ class AppHandler(BaseHTTPRequestHandler):
                     200,
                     {"domains": _ANALYTICS.get_unanswered_by_domain(date_range, start_date, end_date)},
                 )
+            if path == "/api/admin/evaluation/metrics":
+                return self._send_json(200, _ANALYTICS.get_rag_evaluation_metrics(date_range, start_date, end_date))
+            if path == "/api/admin/evaluation/report.pdf":
+                summary = _ANALYTICS.get_summary(date_range, start_date, end_date)
+                domains = _ANALYTICS.get_domains(date_range, start_date, end_date)
+                eval_m = _ANALYTICS.get_rag_evaluation_metrics(date_range, start_date, end_date)
+                sugg = _ANALYTICS.get_kb_improvement_suggestions()
+                return self._send_pdf(build_evaluation_pdf(summary, domains, eval_m, sugg))
+            if path == "/api/admin/kb/suggestions":
+                return self._send_json(200, {"suggestions": _ANALYTICS.get_kb_improvement_suggestions()})
 
         # Serve built React app from frontend/dist
         if os.path.isdir(FRONTEND_DIST):
@@ -215,6 +266,49 @@ class AppHandler(BaseHTTPRequestHandler):
         except Exception:
             return self._send_json(400, {"error": "Invalid JSON body."})
 
+        if path == "/api/auth/register":
+            try:
+                user = _ANALYTICS.register_user(
+                    data.get("username", ""),
+                    data.get("password", ""),
+                    data.get("display_name", ""),
+                    data.get("role", "Student"),
+                )
+                return self._send_json(201, user)
+            except ValueError as exc:
+                return self._send_json(400, {"error": str(exc)})
+
+        if path == "/api/auth/login":
+            try:
+                user = _ANALYTICS.login_user(data.get("username", ""), data.get("password", ""))
+                return self._send_json(200, user)
+            except ValueError as exc:
+                return self._send_json(401, {"error": str(exc)})
+
+        if path == "/api/auth/guest":
+            return self._send_json(200, _ANALYTICS.create_guest_session(data.get("display_name", "Guest Student")))
+
+        if path == "/api/admin/evaluation/rate":
+            if not self._require_auth(admin_only=True):
+                return
+            try:
+                ok = _ANALYTICS.rate_query(data.get("query_id", ""), data.get("rating", ""), data.get("notes", ""))
+                return self._send_json(200 if ok else 404, {"ok": ok})
+            except ValueError as exc:
+                return self._send_json(400, {"error": str(exc)})
+
+        if path == "/api/admin/kb/resolve":
+            if not self._require_auth(admin_only=True):
+                return
+            try:
+                new_id = add_faq(DEFAULT_CSV, data.get("category", ""), data.get("question", ""), data.get("answer", ""))
+                if data.get("query_id"):
+                    _ANALYTICS.mark_kb_resolved(str(data["query_id"]))
+                _get_engine(force_reload=True)
+                return self._send_json(201, {"id": new_id})
+            except (ValueError, FileNotFoundError) as exc:
+                return self._send_json(400, {"error": str(exc)})
+
         if path == "/api/ask":
             question = (data.get("question") or "").strip()
             if not question:
@@ -222,7 +316,9 @@ class AppHandler(BaseHTTPRequestHandler):
             threshold = data.get("threshold")
             top_k = int(data.get("top_k", 4))
             history = data.get("history")
-            session_id = str(data.get("session_id") or "")
+            sess = self._current_session()
+            session_id = str(data.get("session_id") or (sess["token"][:12] if sess else ""))
+            user_id = sess["user_id"] if sess else str(data.get("user_id") or "guest")
             request_id = str(data.get("request_id") or "")
             try:
                 engine = _get_engine()
@@ -234,6 +330,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     threshold=thr,
                     session_id=session_id,
                     request_id=request_id,
+                    user_id=user_id,
                 )
                 return self._send_json(200, res)
             except ValueError as exc:

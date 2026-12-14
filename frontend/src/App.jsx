@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import AdminAnalytics from "./AdminAnalytics.jsx";
+import UserHistoryPanel from "./UserHistoryPanel.jsx";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 const apiUrl = (path) => `${API_BASE}${path}`;
@@ -31,8 +32,10 @@ function initialsFor(name) {
 export default function App() {
   const [status, setStatus] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [authMode, setAuthMode] = useState("login");
   const [loginName, setLoginName] = useState("");
-  const [loginRole, setLoginRole] = useState("Student");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [loginError, setLoginError] = useState("");
 
   const [messages, setMessages] = useState([]);
@@ -43,6 +46,7 @@ export default function App() {
 
   const [threshold, setThreshold] = useState(0.28);
   const [panelRetrieval, setPanelRetrieval] = useState(false);
+  const [panelMyHistory, setPanelMyHistory] = useState(false);
   const [panelManage, setPanelManage] = useState(false);
   const [panelUnknown, setPanelUnknown] = useState(false);
   const [panelEval, setPanelEval] = useState(false);
@@ -97,6 +101,16 @@ export default function App() {
 
   useEffect(() => {
     fetchStatus();
+    const savedToken = localStorage.getItem("vidhya_auth_token");
+    if (savedToken) {
+      fetch(apiUrl("/api/auth/me"), { headers: { Authorization: `Bearer ${savedToken}` } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((u) => {
+          if (u) setProfile({ ...u, name: u.display_name || u.username });
+          else localStorage.removeItem("vidhya_auth_token");
+        })
+        .catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
@@ -130,7 +144,10 @@ export default function App() {
     try {
       const res = await fetch(apiUrl("/api/ask"), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(profile?.token ? { Authorization: `Bearer ${profile.token}` } : {}),
+        },
         body: JSON.stringify({
           question: q,
           threshold,
@@ -288,17 +305,51 @@ export default function App() {
 
   async function handleLogin(e) {
     e.preventDefault();
-    if (!loginName.trim()) {
-      setLoginError("Please enter your name or ID.");
+    if (!loginName.trim() || !loginPassword) {
+      setLoginError("Username and password are required.");
       return;
     }
     setLoginError("");
-    setProfile({ name: loginName.trim(), role: loginRole });
+    const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+    const res = await fetch(apiUrl(endpoint), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: loginName.trim(),
+        password: loginPassword,
+        display_name: displayName.trim() || loginName.trim(),
+        role: "Student",
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setLoginError(data.error || "Authentication failed.");
+      return;
+    }
+    localStorage.setItem("vidhya_auth_token", data.token);
+    setProfile({ ...data, name: data.display_name || data.username });
+    setLoginPassword("");
+  }
+
+  async function handleGuestLogin() {
+    setLoginError("");
+    const res = await fetch(apiUrl("/api/auth/guest"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ display_name: "Guest Student" }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      localStorage.setItem("vidhya_auth_token", data.token);
+      setProfile({ ...data, name: data.display_name || "Guest Student" });
+    }
   }
 
   function handleSignOut() {
+    localStorage.removeItem("vidhya_auth_token");
     setProfile(null);
     setPanelRetrieval(false);
+    setPanelMyHistory(false);
     setPanelManage(false);
     setPanelUnknown(false);
     setPanelEval(false);
@@ -382,33 +433,61 @@ export default function App() {
 
         {!profile ? (
           <div className="card">
+            <div className="tabs">
+              <button
+                className={`tab-btn ${authMode === "login" ? "active" : ""}`}
+                onClick={() => {
+                  setAuthMode("login");
+                  setLoginError("");
+                }}
+              >
+                Sign In
+              </button>
+              <button
+                className={`tab-btn ${authMode === "register" ? "active" : ""}`}
+                onClick={() => {
+                  setAuthMode("register");
+                  setLoginError("");
+                }}
+              >
+                Register Student
+              </button>
+            </div>
             <form onSubmit={handleLogin}>
-              <strong>Sign in to your profile</strong>
-              <label>Full Name or Student ID</label>
+              <label>Username / Student ID</label>
               <input
                 type="text"
-                placeholder="e.g. Aarav / 22CS104"
+                placeholder="e.g. aarav or admin"
                 value={loginName}
                 onChange={(e) => setLoginName(e.target.value)}
               />
-              <label>Role</label>
-              <select value={loginRole} onChange={(e) => setLoginRole(e.target.value)}>
-                <option value="Student">Student</option>
-                <option value="Staff / Admin">Staff / Admin</option>
-              </select>
+              {authMode === "register" && (
+                <>
+                  <label>Full Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Aarav Sharma"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                  />
+                </>
+              )}
+              <label>Password</label>
+              <input
+                type="password"
+                placeholder="Enter password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+              />
               {loginError && <div className="alert alert-err">{loginError}</div>}
               <div style={{ marginTop: 10 }}>
                 <button className="btn btn-primary" type="submit">
-                  Sign In
+                  {authMode === "register" ? "Create Student Account" : "Sign In"}
                 </button>
               </div>
             </form>
             <div style={{ marginTop: 8 }}>
-              <button
-                className="btn"
-                type="button"
-                onClick={() => setProfile({ name: "Guest Student", role: "Student" })}
-              >
+              <button className="btn" type="button" onClick={handleGuestLogin}>
                 Continue as Guest Student
               </button>
             </div>
@@ -430,6 +509,12 @@ export default function App() {
 
         <hr style={{ border: "none", borderTop: "1px solid #93c5fd", width: "100%" }} />
         <strong style={{ fontSize: "0.86rem" }}>Workspace Options</strong>
+
+        {profile && (
+          <button className="btn btn-left" onClick={() => setPanelMyHistory((v) => !v)}>
+            {panelMyHistory ? "▾" : "▸"} 📜 My Query History
+          </button>
+        )}
 
         <button className="btn btn-left" onClick={() => setPanelRetrieval((v) => !v)}>
           {panelRetrieval ? "▾" : "▸"} ⚙️ Retrieval Settings
@@ -645,7 +730,13 @@ export default function App() {
           </div>
         ) : (
           <>
-            {isAdmin && panelAnalytics && <AdminAnalytics apiUrl={apiUrl} />}
+            {panelMyHistory && (
+              <UserHistoryPanel apiUrl={apiUrl} token={profile.token} userName={profile.name} />
+            )}
+
+            {isAdmin && panelAnalytics && (
+              <AdminAnalytics apiUrl={apiUrl} token={profile.token} onKbUpdated={fetchStatus} />
+            )}
 
             {isAdmin && panelEval && (
               <section className="card" style={{ marginBottom: 20 }}>
