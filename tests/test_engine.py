@@ -216,3 +216,16 @@ def test_gemini_rag_requires_key_and_gracefully_falls_back(monkeypatch):
     e = FAQEngine(method="tfidf", use_gemini=True)
     r = e.ask("Is there a campus library?")
     assert r["confident"] and not r["rag_used"]
+
+
+def test_response_caching_and_contextual_followup():
+    e = FAQEngine(method="tfidf")
+    r1 = e.ask("Is there a campus library?")
+    r2 = e.ask("Is there a campus library?")
+    assert not r1["cache_hit"] and r2["cache_hit"]
+    assert "timings_ms" in r2 and r2["timings_ms"]["total"] <= r1["timings_ms"]["total"] + 5.0
+
+    # Follow-up question using prior conversation context
+    history = [{"role": "user", "content": "Is there a campus library?"}, {"role": "bot", "result": r1}]
+    follow = e.ask("where is it?", history=history, threshold=0.2)
+    assert follow["confident"] and "library" in follow["matched_question"].lower()

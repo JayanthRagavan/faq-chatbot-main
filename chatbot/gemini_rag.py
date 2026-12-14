@@ -7,9 +7,17 @@ Reads `GEMINI_API_KEY` from the environment when not passed explicitly.
 """
 
 import os
+from functools import lru_cache
 from typing import Any
 
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
+
+
+@lru_cache(maxsize=4)
+def _get_client(api_key: str):
+    from google import genai
+
+    return genai.Client(api_key=api_key)
 
 
 def is_gemini_configured(api_key: str | None = None) -> bool:
@@ -24,8 +32,8 @@ def generate_rag_answer(
     model: str = DEFAULT_GEMINI_MODEL,
 ) -> str:
     """
-    Generate a grounded answer from *retrieved_faqs* using Gemini.
-    Raises ValueError if no API key is configured.
+    Generate a grounded, concise answer from *retrieved_faqs* using Gemini.
+    Reuses a cached client and trims context to top-2 relevant chunks for low latency.
     """
     key = (api_key or os.environ.get("GEMINI_API_KEY") or "").strip()
     if not key:
@@ -33,11 +41,13 @@ def generate_rag_answer(
     if not retrieved_faqs:
         raise ValueError("At least one retrieved FAQ is required for RAG generation.")
 
+    # Keep only top-2 highest-scoring chunks and cap answer length to minimize prompt tokens
     context_blocks = []
-    for idx, item in enumerate(retrieved_faqs, start=1):
+    for idx, item in enumerate(retrieved_faqs[:2], start=1):
+        ans_snippet = str(item.get("answer", "")).strip()[:360]
         context_blocks.append(
             f"[{idx}] ({item.get('category', 'General')}) Q: {item.get('question', '')}\n"
-            f"A: {item.get('answer', '')}"
+            f"A: {ans_snippet}"
         )
     context_text = "\n\n".join(context_blocks)
 
@@ -51,9 +61,7 @@ def generate_rag_answer(
         "Short Answer:"
     )
 
-    from google import genai
-
-    client = genai.Client(api_key=key)
+    client = _get_client(key)
     interaction = client.interactions.create(
         model=model,
         input=prompt,

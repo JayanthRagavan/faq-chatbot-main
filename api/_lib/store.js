@@ -77,6 +77,8 @@ const SYNONYMS = {
 let cachedHost = null;
 let cachedDimension = 1024;
 let cachedLexical = null;
+const embedCache = new Map();
+const responseCache = new Map();
 
 function editDistance(a, b) {
   const m = a.length;
@@ -337,6 +339,12 @@ export async function ensurePineconeIndex(apiKey, indexName) {
 }
 
 export async function embedTexts(texts, apiKey, inputType = "passage", dimension = 1024) {
+  if (inputType === "query" && texts.length === 1) {
+    const cacheKey = `${dimension}:${texts[0]}`;
+    if (embedCache.has(cacheKey)) {
+      return [embedCache.get(cacheKey)];
+    }
+  }
   const model = dimension === 1024 ? EMBED_MODEL : "multilingual-e5-large";
   const payload = {
     model,
@@ -351,7 +359,46 @@ export async function embedTexts(texts, apiKey, inputType = "passage", dimension
     method: "POST",
     body: JSON.stringify(payload),
   });
-  return (data.data || []).map((item) => item.values);
+  const vectors = (data.data || []).map((item) => item.values);
+  if (inputType === "query" && texts.length === 1 && vectors[0]) {
+    const cacheKey = `${dimension}:${texts[0]}`;
+    embedCache.set(cacheKey, vectors[0]);
+    if (embedCache.size > 512) {
+      const firstKey = embedCache.keys().next().value;
+      embedCache.delete(firstKey);
+    }
+  }
+  return vectors;
+}
+
+export function getCachedResponse(key) {
+  return responseCache.get(key) || null;
+}
+
+export function setCachedResponse(key, value) {
+  responseCache.set(key, value);
+  if (responseCache.size > 256) {
+    const firstKey = responseCache.keys().next().value;
+    responseCache.delete(firstKey);
+  }
+}
+
+export function contextualizeQuery(question, history) {
+  if (!Array.isArray(history) || !history.length || !question) return question;
+  const words = question.toLowerCase().split(/\s+/);
+  const pronouns = new Set(["it", "that", "this", "they", "them", "those", "there", "more", "details", "when", "where"]);
+  if (words.length <= 6 && words.some((w) => pronouns.has(w.replace(/[^a-z]/g, "")))) {
+    for (let i = history.length - 1; i >= 0; i--) {
+      const msg = history[i];
+      if (msg?.role === "bot" && msg?.result?.matched_question) {
+        return `${msg.result.matched_question} ${question}`;
+      }
+      if (msg?.role === "user" && msg?.content) {
+        return `${msg.content} ${question}`;
+      }
+    }
+  }
+  return question;
 }
 
 export async function upsertFaqsToPinecone(faqs, apiKey, indexName) {
@@ -598,8 +645,10 @@ export async function handleGreeting(question, apiKey) {
 
 export async function generateGeminiRag(question, retrievedFaqs, apiKey) {
   if (!apiKey || !retrievedFaqs.length) return null;
+  // Send only top-2 highest-scoring chunks (capped at 360 chars) to minimize prompt tokens & latency
   const context = retrievedFaqs
-    .map((item, idx) => `[${idx + 1}] (${item.category}) Q: ${item.question}\nA: ${item.answer}`)
+    .slice(0, 2)
+    .map((item, idx) => `[${idx + 1}] (${item.category}) Q: ${item.question}\nA: ${String(item.answer || "").slice(0, 360)}`)
     .join("\n\n");
 
   const prompt =

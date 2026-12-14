@@ -1,8 +1,10 @@
 import {
   buildFallbackResponse,
+  contextualizeQuery,
   correctQuerySpelling,
   ensurePineconeSeeded,
   generateGeminiRag,
+  getCachedResponse,
   getConfig,
   handleGreeting,
   isGreeting,
@@ -11,21 +13,24 @@ import {
   polaritySafeAnswer,
   queryPinecone,
   scoreTfidfCosine,
+  setCachedResponse,
 } from "./_lib/store.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+  const tStart = Date.now();
   const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
   const question = (body.question || "").trim();
   if (!question) return res.status(400).json({ error: "Question is required." });
 
   const threshold = body.threshold != null ? Number(body.threshold) : 0.28;
   const topK = Number(body.top_k || 4);
+  const history = Array.isArray(body.history) ? body.history : null;
   const { pineconeApiKey, pineconeIndex, geminiApiKey } = getConfig(body);
 
   if (isGreeting(question)) {
     const greetingRes = await handleGreeting(question, geminiApiKey);
-    return res.status(200).json(greetingRes);
+    return res.status(200).json({ ...greetingRes, cache_hit: false, latency_ms: Date.now() - tStart });
   }
 
   if (!pineconeApiKey) {
@@ -33,7 +38,16 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { corrected, corrections } = correctQuerySpelling(question);
+    const effectiveQuery = contextualizeQuery(question, history);
+    const { corrected, corrections } = correctQuerySpelling(effectiveQuery);
+    const cacheKey = `${corrected.toLowerCase()}|${threshold.toFixed(2)}|${topK}|${Boolean(geminiApiKey)}`;
+    if (!history) {
+      const cached = getCachedResponse(cacheKey);
+      if (cached) {
+        return res.status(200).json({ ...cached, cache_hit: true, latency_ms: Date.now() - tStart });
+      }
+    }
+
     // Run Pinecone semantic query + local TF-IDF cosine scoring
     const tfidfMap = scoreTfidfCosine(corrected);
     let semanticMatches = await queryPinecone(corrected, pineconeApiKey, pineconeIndex, Math.max(topK, 10));
@@ -42,7 +56,7 @@ export default async function handler(req, res) {
       semanticMatches = await queryPinecone(corrected, pineconeApiKey, pineconeIndex, Math.max(topK, 10));
     }
 
-    // Merge Pinecone semantic candidates + top TF-IDF lexical candidates for true hybrid fusion
+    // Merge Pinecone semantic candidates + top TF-IDF lexical candidates
     const candidateMap = new Map();
     for (const m of semanticMatches) {
       candidateMap.set(m.id, { ...m, sem: Math.max(0, Math.min(1, Number(m.score || 0))) });
@@ -65,11 +79,24 @@ export default async function handler(req, res) {
     const maxLex = candidates.reduce((acc, c) => Math.max(acc, Number(tfidfMap.get(c.id) || 0)), 0);
     const dynamicAlpha = Math.min(0.85, Math.max(0.45, 0.68 + 0.25 * (maxSem - maxLex)));
 
-    const matches = candidates
+    // Compute Reciprocal Rank Fusion (RRF) across semantic & lexical rankings
+    const semRankMap = new Map(
+      [...candidates].sort((a, b) => b.sem - a.sem).map((c, idx) => [c.id, idx + 1])
+    );
+    const lexRankMap = new Map(
+      [...candidates]
+        .sort((a, b) => (tfidfMap.get(b.id) || 0) - (tfidfMap.get(a.id) || 0))
+        .map((c, idx) => [c.id, idx + 1])
+    );
+    const rrfMax = 2 / 61;
+
+    const sortedCandidates = candidates
       .map((m) => {
         const sem = m.sem;
         const lex = Math.max(0, Math.min(1, Number(tfidfMap.get(m.id) || 0)));
-        const hybrid = lex > 0 && sem > 0 ? dynamicAlpha * sem + (1 - dynamicAlpha) * lex : Math.max(sem, lex * 0.85);
+        const linear = lex > 0 && sem > 0 ? dynamicAlpha * sem + (1 - dynamicAlpha) * lex : Math.max(sem, lex * 0.85);
+        const rrf = (1 / (60 + (semRankMap.get(m.id) || 99)) + 1 / (60 + (lexRankMap.get(m.id) || 99))) / rrfMax;
+        const hybrid = 0.92 * linear + 0.08 * (linear * rrf);
         return {
           id: m.id,
           category: m.category,
@@ -80,8 +107,18 @@ export default async function handler(req, res) {
           tfidf_score: Number(lex.toFixed(4)),
         };
       })
-      .sort((a, b) => b.score - a.score)
-      .slice(0, topK);
+      .sort((a, b) => b.score - a.score);
+
+    // Eliminate duplicate answers
+    const matches = [];
+    const seenAnswers = new Set();
+    for (const item of sortedCandidates) {
+      const key = item.answer.trim().toLowerCase();
+      if (seenAnswers.has(key)) continue;
+      seenAnswers.add(key);
+      matches.push(item);
+      if (matches.length >= topK) break;
+    }
 
     const best = matches[0];
     const bestScore = best?.score ?? 0;
@@ -92,6 +129,8 @@ export default async function handler(req, res) {
       logUnknownQuestion(question, bestScore);
       const fb = buildFallbackResponse(matches, threshold);
       fb.corrections = corrections;
+      fb.cache_hit = false;
+      fb.latency_ms = Date.now() - tStart;
       return res.status(200).json(fb);
     }
 
@@ -99,17 +138,17 @@ export default async function handler(req, res) {
     let ragUsed = false;
     if (geminiApiKey) {
       try {
-        const synthesized = await generateGeminiRag(corrected, matches.slice(0, 3), geminiApiKey);
+        const synthesized = await generateGeminiRag(corrected, matches.slice(0, 2), geminiApiKey);
         if (synthesized) {
           answer = synthesized;
           ragUsed = true;
         }
       } catch {
-        // Fallback to shortened retrieved FAQ answer
+        // Fallback to polarity-safe shortened retrieved FAQ answer
       }
     }
 
-    return res.status(200).json({
+    const payload = {
       answer,
       score: Number(bestScore.toFixed(4)),
       semantic_score: best.semantic_score,
@@ -121,8 +160,14 @@ export default async function handler(req, res) {
       corrections,
       method: "hybrid",
       rag_used: ragUsed,
+      cache_hit: false,
+      latency_ms: Date.now() - tStart,
       top_matches: matches,
-    });
+    };
+    if (!history) {
+      setCachedResponse(cacheKey, payload);
+    }
+    return res.status(200).json(payload);
   } catch (err) {
     return res.status(500).json({ error: err.message || "Query failed" });
   }
