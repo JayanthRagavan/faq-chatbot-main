@@ -58,6 +58,8 @@ function parseBody(req) {
   return req.body;
 }
 
+let pineconeSeedChecked = false;
+
 export default async function handler(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const pathname = url.pathname;
@@ -193,10 +195,18 @@ export default async function handler(req, res) {
       }
 
       const tfidfMap = scoreTfidfCosine(corrected);
-      let semanticMatches = await queryPinecone(corrected, pineconeApiKey, pineconeIndex, Math.max(topK, 10));
-      if (semanticMatches.length === 0) {
-        await ensurePineconeSeeded(pineconeApiKey, pineconeIndex);
+      let semanticMatches = [];
+      try {
         semanticMatches = await queryPinecone(corrected, pineconeApiKey, pineconeIndex, Math.max(topK, 10));
+        if (semanticMatches.length === 0 && !pineconeSeedChecked) {
+          pineconeSeedChecked = true;
+          await ensurePineconeSeeded(pineconeApiKey, pineconeIndex);
+          semanticMatches = await queryPinecone(corrected, pineconeApiKey, pineconeIndex, Math.max(topK, 10));
+        } else if (semanticMatches.length > 0) {
+          pineconeSeedChecked = true;
+        }
+      } catch {
+        semanticMatches = [];
       }
 
       const candidateMap = new Map();

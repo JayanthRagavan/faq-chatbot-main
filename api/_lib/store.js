@@ -279,16 +279,30 @@ export function loadLocalCsvFaqs(includeSmu = true) {
   return out;
 }
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function pineconeControl(pathUrl, apiKey, options = {}) {
-  const res = await fetch(`https://api.pinecone.io${pathUrl}`, {
-    ...options,
-    headers: {
-      "Api-Key": apiKey,
-      "Content-Type": "application/json",
-      "X-Pinecone-API-Version": "2025-01",
-      ...(options.headers || {}),
+  const res = await fetchWithTimeout(
+    `https://api.pinecone.io${pathUrl}`,
+    {
+      ...options,
+      headers: {
+        "Api-Key": apiKey,
+        "Content-Type": "application/json",
+        "X-Pinecone-API-Version": "2025-01",
+        ...(options.headers || {}),
+      },
     },
-  });
+    4500
+  );
   const text = await res.text();
   let data = {};
   try {
@@ -438,16 +452,20 @@ export async function upsertFaqsToPinecone(faqs, apiKey, indexName) {
 export async function queryPinecone(question, apiKey, indexName, topK = 4) {
   const { host, dimension } = await ensurePineconeIndex(apiKey, indexName);
   const [queryVec] = await embedTexts([question], apiKey, "query", dimension);
-  const res = await fetch(`https://${host}/query`, {
-    method: "POST",
-    headers: { "Api-Key": apiKey, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      vector: queryVec,
-      topK,
-      includeMetadata: true,
-      namespace: NAMESPACE,
-    }),
-  });
+  const res = await fetchWithTimeout(
+    `https://${host}/query`,
+    {
+      method: "POST",
+      headers: { "Api-Key": apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        vector: queryVec,
+        topK,
+        includeMetadata: true,
+        namespace: NAMESPACE,
+      }),
+    },
+    4000
+  );
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data.message || `Pinecone query failed (${res.status})`);
@@ -567,71 +585,81 @@ export function isGreeting(text) {
   ]).has(clean);
 }
 
+let cachedGeminiRoute = null;
+
+async function tryGeminiOnce(mode, model, prompt, apiKey, timeoutMs = 2500) {
+  if (mode === "interactions") {
+    const res = await fetchWithTimeout(
+      `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({ model, input: prompt }),
+      },
+      timeoutMs
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const text =
+      data.output_text ||
+      data.outputs?.find((o) => o.text)?.text ||
+      data.candidates?.[0]?.content?.parts?.[0]?.text;
+    return text && text.trim() ? text.trim() : null;
+  }
+  const res = await fetchWithTimeout(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    },
+    timeoutMs
+  );
+  if (!res.ok) return null;
+  const data = await res.json();
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+  return text || null;
+}
+
 export async function callGeminiPrompt(prompt, apiKey) {
   if (!apiKey) return null;
-  // 1. Try Gemini Interactions API (as used with gemini-4-hydrogen)
-  for (const model of [GEMINI_MODEL, "gemini-2.5-flash"]) {
+  const deadline = Date.now() + 3400;
+
+  if (cachedGeminiRoute) {
     try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
-          body: JSON.stringify({ model, input: prompt }),
-        }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        const text =
-          data.output_text ||
-          data.outputs?.find((o) => o.text)?.text ||
-          data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text && text.trim()) return text.trim();
-      }
+      const hit = await tryGeminiOnce(cachedGeminiRoute.mode, cachedGeminiRoute.model, prompt, apiKey, 2800);
+      if (hit) return hit;
     } catch {
-      // try next endpoint
+      cachedGeminiRoute = null;
     }
   }
-  // 2. Try standard generateContent API
-  for (const model of [GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]) {
+
+  const candidates = [
+    { mode: "interactions", model: GEMINI_MODEL },
+    { mode: "generateContent", model: "gemini-2.5-flash" },
+    { mode: "generateContent", model: "gemini-2.0-flash" },
+  ];
+
+  for (const cand of candidates) {
+    const remaining = deadline - Date.now();
+    if (remaining < 600) break;
     try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-          }),
-        }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (text) return text;
+      const text = await tryGeminiOnce(cand.mode, cand.model, prompt, apiKey, Math.min(2200, remaining));
+      if (text) {
+        cachedGeminiRoute = cand;
+        return text;
       }
     } catch {
-      // try next model
+      // try next candidate
     }
   }
   return null;
 }
 
-export async function handleGreeting(question, apiKey) {
-  const prompt =
-    "You are a friendly College Helpdesk Assistant. Reply in 1 short, warm sentence to this greeting and invite the student to ask about college services or an uploaded PDF.\n" +
-    `Student: ${question}\nReply:`;
-  const reply = await callGeminiPrompt(prompt, apiKey);
+export async function handleGreeting(question, _apiKey) {
   return {
     answer:
-      reply ||
-      "Hello! I am your College Helpdesk Assistant. Ask me about admissions, academics, placements, scholarships, exams, campus facilities, or upload a PDF to ask questions from it.",
+      "Hello! I am Vani AI, your College Helpdesk Assistant. Ask me about admissions, academics, placements, scholarships, exams, campus facilities, or upload a PDF to ask questions from it.",
     score: 1.0,
     category: "General",
     matched_question: null,
@@ -639,7 +667,7 @@ export async function handleGreeting(question, apiKey) {
     ambiguous: false,
     corrections: {},
     method: "pinecone",
-    rag_used: Boolean(reply),
+    rag_used: false,
     top_matches: [],
   };
 }

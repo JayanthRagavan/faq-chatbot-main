@@ -143,9 +143,12 @@ export default function App() {
     setMessages((prev) => [...prev, { role: "user", content: q, timestamp: now }]);
     setInput("");
     setLoadingAsk(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
     try {
       const res = await fetch(apiUrl("/api/ask"), {
         method: "POST",
+        signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
           ...(profile?.token ? { Authorization: `Bearer ${profile.token}` } : {}),
@@ -158,7 +161,13 @@ export default function App() {
           request_id: `${sessionId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         }),
       });
-      const result = await res.json();
+      const text = await res.text();
+      let result = {};
+      try {
+        result = text ? JSON.parse(text) : {};
+      } catch {
+        result = { error: `Server returned status ${res.status}. Please try again.` };
+      }
       if (!res.ok) {
         setMessages((prev) => [
           ...prev,
@@ -179,7 +188,28 @@ export default function App() {
         setMessages((prev) => [...prev, { role: "bot", result, timestamp: now }]);
         setSyncTick((t) => t + 1);
       }
+    } catch (err) {
+      const msg =
+        err?.name === "AbortError"
+          ? "Request timed out. Please try your question again."
+          : `Connection error: ${err?.message || "Please try again."}`;
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "bot",
+          result: {
+            answer: msg,
+            score: 0,
+            category: null,
+            confident: false,
+            top_matches: [],
+            corrections: {},
+          },
+          timestamp: now,
+        },
+      ]);
     } finally {
+      clearTimeout(timer);
       setLoadingAsk(false);
     }
   }
