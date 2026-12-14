@@ -2,13 +2,12 @@
   "buildCommand": "cd frontend && npm install && npm run build",
   "outputDirectory": "frontend/dist",
   "functions": {
-    "api/**/*.js": {
+    "api/index.js": {
       "includeFiles": "{data/**,evaluation/**}"
     }
   },
   "rewrites": [
-    { "source": "/api/admin/evaluation/report.pdf", "destination": "/api/admin/evaluation/report" },
-    { "source": "/api/(.*)", "destination": "/api/$1" },
+    { "source": "/api/(.*)", "destination": "/api/index" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
